@@ -1,0 +1,1390 @@
+* {
+  touch-action: none;
+}
+
+html, body {
+  height: 100%;
+  width: 100%;
+  margin: 0px;
+  padding: 0px;
+  position: fixed;
+  overflow: hidden;
+}
+
+.wrapper {
+  scroll-padding-top: constant(safe-area-inset-top); 
+  scroll-padding-top: env(safe-area-inset-top); 
+}
+
+body {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #36454F;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: none;
+  -webkit-user-select: none;
+  scroll-padding-top: constant(safe-area-inset-top); /* for iOS devices */
+  scroll-padding-top: env(safe-area-inset-top); /* for modern browsers */
+  height: calc(100% - env(safe-area-inset-top)); /* for modern browsers */
+  height: calc(100% - constant(safe-area-inset-top)); /* for iOS devices */
+  overflow-y: scroll;
+}
+
+a {
+  font-size: 90%;
+  decoration: none;
+}
+
+/* Turbo Switch UI */
+.slider_a {
+  position: absolute;
+  transform: translate(-50%, -50%);
+	height: 10%;
+	width: 22.5%;
+  top: 10%;
+  left: 75%;
+  background: #888;
+  border-radius: 5px;
+}
+.slider_a::before {
+    content: '';
+    position: absolute;
+    transform: translate(-50%, -50%);
+    height: 80%;
+    width: 37%;
+    top: 50%;
+    border-radius: 4px;
+  }
+
+#slider_a::before {
+  left: var(--position);
+  background: var(--background);
+}
+
+.slider_b {
+  position: absolute;
+  transform: translate(-50%, -50%);
+	height: 10%;
+	width: 22.5%;
+  top: 10%;
+  left: 25%;
+  background: #888;
+  border-radius: 5px;
+}
+
+.slider_b::before {
+    content: '';
+    position: absolute;
+    transform: translate(-50%, -50%);
+    height: 80%;
+    width: 37%;
+    top: 50%;
+    border-radius: 4px;
+  }
+
+#slider_b::before {
+  left: var(--position);
+  background: var(--background);
+}
+
+/* Slide Switch Canvas */
+#slide_a {
+  position: absolute;
+  transform: translate(0%, 0%);
+  height: 20%;
+  width: 50%;
+  top: 0%;
+  left: 50%;
+  z-index: 1;
+}
+
+#slide_b {
+  position: absolute;
+  transform: translate(0%, 0%);
+  height: 20%;
+  width: 50%;
+  top: 0%;
+  left: 0%;
+  z-index: 1;
+}
+
+/* Display Screen */
+.screen {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  left: 50%;
+  top: 50%;
+  border: 1px solid #888;
+  border-radius: 10px;
+  image-rendering: high-quality; /* webkit */
+  image-rendering: optimizespeed; /* firefox */
+  z-index: 2;
+}
+
+.menu {
+  position: absolute;
+  width: 96%;
+  left: 2%;
+  top: 55%;
+  height: 44%;
+  background: #222;
+  border: 1px solid #888;
+  border-radius: 6px;
+  font-family: "Press Start 2P", cursive;
+  opacity: 90%;
+  z-index: 2;
+}
+
+.menu .status::after {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    top: 10%;
+    left: 50%;
+    color: #ddd;
+    content: "paused";
+  }
+
+.menu .resume {
+    position: absolute;
+    transform: translate(0%, 0%);
+    top: 25%;
+    width: 30%;
+    height: 75%;
+    right: 0%;
+  }
+
+/* border: #f00 solid 1px; */
+
+.menu .resume::before {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      top: 50%;
+      left: 50%;
+      width: 80%;
+      height: 40%;
+      border-radius: 6px;
+      background: #000;
+      content: "";
+    }
+
+.menu .resume::after {
+      position: absolute;
+      transform: translate(-50%, 0%);
+      top: 5%;
+      left: 50%;
+      color: #a0c;
+      content: "resume";
+    }
+
+.menu .save_state {
+    position: absolute;
+    transform: translate(0%, 0%);
+    top: 25%;
+    width: 40%;
+    height: 75%;  
+  }
+
+/* border: #f0f solid 1px; */
+
+.menu .save_state::before {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      top: 15%;
+      left: 50%;
+      color: #f00;
+      white-space: nowrap;
+      content: "save";
+    }
+
+.menu .save_state .state_load {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: #000;
+      top: 50%;
+      left: 27.5%;
+      width: 40%;
+      height: 40%;
+      border-radius: 6px;
+    }
+
+.menu .save_state .state_load::before {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 50%;
+        width: 0;
+        height: 0;
+        left: 50%;
+        border-left: 5px solid transparent;
+        border-right: 5px solid transparent;
+        border-top: 8px solid red;
+        border-radius:2px;
+        content: "";
+      }
+
+.menu .save_state .state_load::after {
+        position: absolute;
+        transform: translate(-50%, -0%);
+        top: 112.5%;
+        left: 50%;
+        color: #ddd;
+        font-size: 80%;
+        content: "load";
+      }
+
+.menu .save_state .state_save {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: #000;
+      top: 50%;
+      left: 72.5%;
+      width: 40%;
+      height: 40%;
+      border-radius: 6px;
+    }
+
+.menu .save_state .state_save::before {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 50%;
+        width: 0;
+        height: 0;
+        left: 50%;
+        border-left: 5px solid transparent;
+        border-right: 5px solid transparent;
+        border-bottom: 8px solid red;
+        border-radius: 2px;
+        content: "";
+      }
+
+.menu .save_state .state_save::after {
+        position: absolute;
+        transform: translate(-50%, 0%);
+        top: 112.5%;
+        left: 50%;
+        color: #ddd;
+        font-size: 80%;
+        content: "save";
+      }
+
+.menu .slowmo {
+    position: absolute;
+    transform: translate(0%, 0%);
+    top: 25%;
+    width: 10%;
+    height: 75%;
+    left: 50%;
+  }
+
+/* border: #f0f solid 1px; */
+
+.menu .slowmo::before {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      top: 15%;
+      left: 50%;
+      color: #f00;
+      white-space: nowrap;
+      content: "slow";
+    }
+
+.menu .slowmo .slow {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: #000;
+      top: 50%;
+      left: 50%;
+      width: 100%;
+      height: 40%;
+      border-radius: 6px;
+      line-height: 100%;
+      content: "off";
+    }
+
+.menu .slowmo .slow::before {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 50%;
+        left: 50%;
+        color: #f00;
+        content: attr(data-text);
+      }
+
+/* HORIZONTAL */
+
+.left_frame {
+  position: absolute;
+  transform: translate(-50%, 0%);
+  width: 100%;
+  height: 100%;
+  top: 0%;
+  left: 0%;
+  border-left: 1px solid #888;
+  border-right: 1px solid #888;
+  font-family: "Press Start 2P", cursive;
+  font-size: 80%;
+  color: #e00;
+}
+
+.left_frame .pattern_left {
+    position: absolute;
+    transform: translate(0%, 0%);
+    top: 0%;
+    width: 100%;
+    height: 100%; 
+    left: 0%;
+    background: #000;
+    z-index: 1;
+  }
+
+.left_frame .pattern_left .l_one {
+      position: absolute;
+      height: 8%;
+      width: 98%;
+      top: 0%;
+      left: 1%;
+      background: #888;
+      border-radius: 0 0 5px 5px;
+    }
+
+.left_frame .pattern_left .l_one .vent_zero {
+        position: absolute;
+        height: 70%;
+        width: 100%; 
+        left: 0%;
+        top: 30%;
+        background: #888;
+        border-radius: 0 0 5px 5px;
+        z-index: 1;
+      }
+
+.left_frame .pattern_left .l_one .vent_one {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 1%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_two {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 10.4%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_three {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 19.8%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_four {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 31.2%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_five {
+        position: absolute;
+        height: 35%;
+        width: 5.5%;
+        left: 41.6%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_six {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 51.86%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_seven {
+        position: absolute;
+        height: 35%;
+        width: 5.5%;
+        left: 62.35%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_eight {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 72.74%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_nine {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 83.13%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one .vent_ten {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 93.5%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_one::before {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 65%;
+        left: 50%;
+        content: "select";
+        z-index: 2;
+      }
+
+.left_frame .pattern_left .l_two {
+      position: absolute;
+      height: 8%;
+      width: 98%;
+      top: 9%;
+      left: 1%;
+      background: #ddd;
+      border-radius: 5px;
+    }
+
+.left_frame .pattern_left .l_two .select_h {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        background: #000;
+        top: 50%;
+        width: 50%;
+        height: 75%;
+        left: 50%;
+        border-radius: 6px;
+      }
+
+.left_frame .pattern_left .l_three {
+      position: absolute;
+      top: 17%;
+      width: 95%;
+      height: 60%;
+      left: 2.5%;
+      background: #000;
+    }
+
+.left_frame .pattern_left .l_three .d-pad_h {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        width: 100%;
+        height: 97%;
+        left: 50%;
+        top: 50%;
+        color: #f00;
+      }
+
+.left_frame .pattern_left .l_three .d-pad_h::before, .left_frame .pattern_left .l_three .d-pad_h::after {
+          position: absolute;
+          transform: translate(-50%, -50%);
+          top: 50%;
+          left: 50%;
+          content: "";
+          background: #d3d3d3;
+          border-radius: 6px;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h::before {
+          width: 37%;
+          height: 100%;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h::after {
+          width: 100%;
+          height: 37%;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h .up, .left_frame .pattern_left .l_three .d-pad_h .down {
+          position: absolute;
+          transform: translate(-50%, 0%);
+          left: 50%;
+          width: 32%;
+          height: 47%;
+          background: #111;
+          z-index: 1;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h .up {
+          bottom: 50%;
+          border-radius: 4px 4px 0px 0px;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h .down {
+          top: 50%;
+          border-radius: 0px 0px 4px 4px;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h .left, .left_frame .pattern_left .l_three .d-pad_h .right {
+          position: absolute;
+          transform: translate(0%, -50%);
+          top: 50%;
+          width: 48%;
+          height: 32%;
+          background: #111;
+          z-index: 1;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h .left {
+          right: 50%;
+          border-radius: 4px 0px 0px 4px;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h .right {
+          left: 50%;
+          border-radius: 0px 4px 4px 0px;
+        }
+
+.left_frame .pattern_left .l_three .d-pad_h .center {
+          position: absolute;
+          transform: translate(-50%, -50%);
+          top: 50%;
+          left: 50%;
+          width: 25%;
+          height: 30%;
+          background: #111;
+        }
+
+.left_frame .pattern_left .l_four {
+      position: absolute;
+      top: 77%;
+      width: 98%;
+      height: 7%;
+      left: 1%;
+      background: #888;
+      border-radius: 5px;
+    }
+
+.left_frame .pattern_left .l_four::after {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 50%;
+        left: 50%;
+        content: "load";
+      }
+
+.left_frame .pattern_left .l_five {
+      position: absolute;
+      top: 85%;
+      width: 98%;
+      height: 8%;
+      left: 1%;
+      background: #ddd;
+      border-radius: 5px;
+    }
+
+.left_frame .pattern_left .l_five .load_h {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 50%;
+        left: 50%;
+        height: 80%;
+        width: 55%;
+        border-radius: 6px;
+        background: #000;
+      }
+
+.left_frame .pattern_left .l_six {
+      position: absolute;
+      top: 94%;
+      width: 98%;
+      height: 6%;
+      left: 1%;
+      background: #888;
+      border-radius: 5px 5px 0 0;
+    }
+
+.left_frame .pattern_left .l_six .vent_zero {
+        position: absolute;
+        height: 68%;
+        width: 100%; 
+        left: 0%;
+        top: 0%;
+        background: #888;
+        border-radius: 5px 5px 0 0;
+        z-index: 1;
+      }
+
+.left_frame .pattern_left .l_six .vent_one {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 1%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_two {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 10.4%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_three {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 19.8%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_four {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 31.2%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_five {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 41.6%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_six {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 51.86%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_seven {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 62.35%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_eight {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 72.74%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_nine {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 83.13%;
+        background: #222;
+      }
+
+.left_frame .pattern_left .l_six .vent_ten {
+        position: absolute;
+        height: 100%;
+        width: 5.5%;
+        left: 93.5%;
+        background: #222;
+      }
+#selectButton_h {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 0%;
+  height: 16%;
+  width: 100%;
+  z-index: 2;
+  /* border: #f00 solid 1px; */
+}
+#joyPad_h {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 19%;
+  height: 55%;
+  width: 100%;
+  z-index: 2;
+  /* border: #f00 solid 1px; */
+}
+#loadButton_h {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 84%;
+  height: 16%;
+  width: 100%;
+  z-index: 2;
+}
+#startButton_h {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 0%;
+  height: 19%;
+  width: 100%;
+  z-index: 2;
+}
+#joyButton_a {
+  position: absolute;
+  transform: translate(0%, 0%);
+  right: 0%;
+  top: 20%;
+  height: 80%;
+  width: 50%;
+  z-index: 2;
+
+}
+#joyButton_b {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 20%;
+  height: 80%;
+  width: 50%;
+  z-index: 2;
+}
+#menuButton_h {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 84%;
+  height: 16%;
+  width: 100%;
+  z-index: 2;
+  /* border: #f00 solid 1px; */
+}
+.right_frame {
+  position: absolute;
+  transform: translate(50%, 0%);
+  width: 100%;
+  height: 100%;
+  top: 0%;
+  border-left: 1px solid #888;
+  border-right: 1px solid #888;
+  font-family: "Press Start 2P", cursive;
+  font-size: 80%;
+  color: #f00;
+  background: #888;
+}
+.right_frame .pattern_right {
+    position: absolute;
+    transform: translate(0%, 0%);
+    top: 0%;
+    right: 0%;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    z-index: 1;
+  }
+.right_frame .pattern_right .r_one {
+      position: absolute;
+      top: 0%;
+      width: 98%;
+      height: 8%;
+      left: 1%;
+      background: #888;
+      border-radius: 0 0 5px 5px;
+    }
+.right_frame .pattern_right .r_one .stripe_one {
+        position: absolute;
+        top: 1%;
+        height: 9%;
+        width: 98%;
+        left: 1%;
+        background: #111;
+        border-radius: 5px;
+      }
+.right_frame .pattern_right .r_one .stripe_two {
+        position: absolute;
+        top: 11%;
+        height: 9%;
+        width: 98%;
+        left: 1%;
+        background: #111;
+        border-radius: 5px;
+      }
+.right_frame .pattern_right .r_one .stripe_three {
+        position: absolute;
+        top: 21%;
+        height: 9%;
+        width: 98%;
+        left: 1%;
+        background: #111;
+        border-radius: 5px;
+      }
+.right_frame .pattern_right .r_one::after {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 65%;
+        left: 50%;
+        content: "start";
+      }
+.right_frame .pattern_right .r_two {
+      position: absolute;
+      height: 8%;
+      width: 98%;
+      top: 9%;
+      left: 1%;
+      background: #ddd;
+      border-radius: 5px;
+    }
+.right_frame .pattern_right .r_two .start_h {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        background: #000;
+        top: 50%;
+        width: 50%;
+        height: 75%;
+        left: 50%;
+        border-radius: 6px;
+      }
+.right_frame .pattern_right .r_two .led_start {
+        position: absolute; 
+        transform: translate(-50%, -50%);
+        top: 4%;
+        left: 25%;
+        margin: 0 auto;
+        width: 7%;
+        height: 40%;
+        background-color: #500;
+        border-radius: 50%;
+        border: 1px solid #888;
+        top: 50%;
+        left: 90%;
+      }
+.right_frame .pattern_right .r_three {
+      position: absolute;
+      height: 60%;
+      width: 98%;
+      top: 17%;
+      left: 1%;
+      background: #000;
+      
+    }
+.right_frame .pattern_right .r_three .game-button {
+        position: absolute; 
+        transform: translate(-50%, -50%);
+        height: 12vw;
+        width: 12vw;
+        top: 50%;
+      }
+.right_frame .pattern_right .r_three #game-button_a {
+        left: 75.5%;
+      }
+.right_frame .pattern_right .r_three #game-button_b {
+        left: -52.5%;
+      }
+.right_frame .pattern_right .r_three .led {
+        position: absolute; 
+        transform: translate(-50%, -50%);
+        top: 10%;
+        left: 10%;
+        width: 10%;
+        height: 10%;
+        background-color: #500;
+        border-radius: 50%;
+        border: 1px solid #888;
+        z-index: 1;
+      }
+.right_frame .pattern_right .r_three .min {
+        position: absolute; 
+        transform: translate(-50%, -50%);
+        bottom: 0%;
+        left: 10%;
+        height: 10%;
+        width: 10%;
+        background: #888;
+        clip-path: polygon(0% 25%, 100% 0%, 75% 100%, 0% 25%);
+        z-index: 1;
+      }
+/* Knob UI - Button A */
+.right_frame .pattern_right .r_three .parent {
+        height: 12vw;
+        width: 12vw;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+.right_frame .pattern_right .r_three .inp {
+        height: 0;
+        width: 0;
+        border: 0;
+        background: transparent;
+      }
+.right_frame .pattern_right .r_three .knob {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        height: 11vw;
+        width: 11vw;
+        top: 50%;
+        left: 50%;
+        border-radius: 50%;
+        background: #f00;
+      }
+.right_frame .pattern_right .r_three #knob_a::before, .right_frame .pattern_right .r_three #knob_b::before {
+        content: '';
+        position: absolute;
+        display: inline-block;
+        height: 1.3vw;
+        width: 1.3vw;
+        top: 70%;
+        left: 20%;
+        background: #888;
+        border-radius: 50%;
+        z-index: 1;
+      }
+.right_frame .pattern_right .r_three .button {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        height: 100%;
+        width: 100%;
+        top: 50%;
+        left: 50%;
+        border-radius: 10%;
+        background: #ddd;
+      }
+.right_frame .pattern_right .r_three .button::before {
+          content: '';
+          position: absolute;
+          transform: translate(-50%, -50%);
+          height: 11vw;
+          width: 11vw;
+          top: 50%;
+          left: 50%;
+          border-radius: 50%;
+          background: #f00;
+         }
+.right_frame .pattern_right .r_three .output_a {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        bottom: -35%;
+        height: 20%;
+        width: 100%;
+        left: 50%;
+        font-family: "Press Start 2P", cursive;
+        font-size: 90%;
+        color: #f00;
+      }
+.right_frame .pattern_right .r_three #output_a::before {
+        position: absolute;
+        transform: translate(0%, -50%);
+        right: 0%;
+        top: 50%;
+        content: attr(data-before);
+      }
+.right_frame .pattern_right .r_three .output_b {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        bottom: -35%;
+        height: 20%;
+        width: 100%;
+        left: 50%;
+        font-family: "Press Start 2P", cursive;
+        font-size: 90%;
+        color: #f00;
+      }
+.right_frame .pattern_right .r_three #output_b::before {
+        position: absolute;
+        transform: translate(0%, -50%);
+        right: 0%;
+        top: 50%;
+        content: attr(data-before);
+      }
+.right_frame .pattern_right .r_four {
+      position: absolute;
+      top: 77%;
+      width: 98%;
+      height: 7%;
+      left: 1%;
+      background: #888;
+      border-radius: 5px;
+    }
+.right_frame .pattern_right .r_four::before {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 50%;
+        left: 50%;
+        content: "menu";
+      }
+.right_frame .pattern_right .r_five {
+      position: absolute;
+      top: 85%;
+      width: 98%;
+      height: 8%;
+      left: 1%;
+      background: #ddd;
+      border-radius: 6px;
+    }
+.right_frame .pattern_right .r_five .menu_h {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        background: #000;
+        top: 50%;
+        width: 55%;
+        height: 80%;
+        left: 50%;
+        border-radius: 6px;
+      }
+.right_frame .pattern_right .r_six {
+      position: absolute;
+      top: 94%;
+      width: 98%;
+      height: 6%;
+      left: 1%;
+      background: #888;
+      border-radius: 5px 5px 0 0;
+    }
+.right_frame .pattern_right .r_six .stripe_four {
+        position: absolute;
+        top: 66%;
+        height: 10%;
+        width: 98%;
+        left: 1%;
+        background: #000;
+        border-radius: 5px;
+      }
+.right_frame .pattern_right .r_six .stripe_five {
+        position: absolute;
+        top: 77%;
+        height: 10%;
+        width: 98%;
+        left: 1%;
+        background: #000;
+        border-radius: 5px;
+      }
+.right_frame .pattern_right .r_six .stripe_six {
+        position: absolute;
+        top: 89%;
+        height: 10%;
+        width: 98%;
+        left: 1%;
+        background: #000;
+        border-radius: 5px;
+      }
+
+/* ------------------------------------- */
+/* VERTICAL                              */
+/* ------------------------------------- */
+.controls_v {
+  position: absolute;
+  transform: translate(-50%, 0%);
+  width: 375px;
+  height: 150px;
+  left: 50%;
+  bottom: 0%;
+  background: #d3d3d4;
+  border-radius: 7px;
+  font-family: "Press Start 2P", cursive;
+  font-size: 100%;
+  color: #f00;
+}
+.controls_v .frame {
+    position: absolute;
+    transform: translate(-50%, 0%);
+    left: 50%;
+    top: 7%;
+    width: 98%;
+    height: 90%;
+    background: #000;
+  }
+.controls_v .frame .d-pad_v {
+      position: absolute;
+      width: 36%;
+      height: 100%;
+    }
+.controls_v .frame .d-pad_v::before, .controls_v .frame .d-pad_v::after {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        top: 50%;
+        left: 50%;
+        content: "";
+        background: #d3d3d4;
+        border-radius: 6px;
+      }
+.controls_v .frame .d-pad_v::before {
+        width: 34%;
+        height: 94%;
+      }
+.controls_v .frame .d-pad_v::after {
+        width: 96%;
+        height: 34%;
+      }
+.controls_v .frame .d-pad_v .up, .controls_v .frame .d-pad_v .down {
+        position: absolute;
+        transform: translate(-50%, 0%);
+        left: 50%;
+        width: 30%;
+        height: 45%;
+        background: #111;
+        z-index: 1;
+      }
+.controls_v .frame .d-pad_v .up {
+        bottom: 50%;
+        border-radius: 4px 4px 0px 0px;
+      }
+.controls_v .frame .d-pad_v .down {
+        top: 50%;
+        border-radius: 0px 0px 4px 4px;
+      }
+.controls_v .frame .d-pad_v .left, .controls_v .frame .d-pad_v .right {
+        position: absolute;
+        transform: translate(0%, -50%);
+        top: 50%;
+        width: 46%;
+        height: 30%;
+        background: #111;
+        z-index: 1;
+      }
+.controls_v .frame .d-pad_v .left {
+        right: 50%;
+        border-radius: 4px 0px 0px 4px;
+      }
+.controls_v .frame .d-pad_v .right {
+        left: 50%;
+        border-radius: 0px 4px 4px 0px;
+      }
+.controls_v .frame .pattern {
+      position: absolute;
+      transform: translate(0%, 0%);
+      width: 30%;
+      height: 100%;
+      top: 0%;
+      left: 36%;
+      font-size: 65%;
+    }
+.controls_v .frame .pattern .one {
+        position: absolute;
+        top: 0%;
+        width: 100%;
+        height: 16%;
+        background: #888;
+        border-radius: 0 0 5px 5px;
+      }
+.controls_v .frame .pattern .one::before {
+          position: absolute;
+          transform: translate(-0%, -50%);
+          top: 50%;
+          left: 8%;
+          content: "load";
+        }
+.controls_v .frame .pattern .one::after {
+          position: absolute;
+          transform: translate(-100%, -50%);
+          top: 50%;
+          left: 92%;
+          content: "menu";
+        }
+.controls_v .frame .pattern .two {
+        position: absolute;
+        transform: translate(0%, -50%);
+        top: 29%;
+        width: 100%;
+        height: 15%;
+        background: #888;
+        border-radius: 5px;
+      }
+.controls_v .frame .pattern .two .load_v, .controls_v .frame .pattern .two .menu_v {
+          position: absolute;
+          transform: translate(-50%, -50%);
+          top: 50%;
+          width: 35%;
+          height: 40%;
+          background: #000;
+          border-radius: 8px;
+          content: "";
+        }
+.controls_v .frame .pattern .two .load_v {
+          left: 25%;
+        }
+.controls_v .frame .pattern .two .menu_v {
+          left: 75%;
+        }
+.controls_v .frame .pattern .three {
+        position: absolute;
+        width: 100%;
+        height: 15%;
+        background: #888;
+        border-radius: 5px;
+        top: 42%;
+      }
+.controls_v .frame .pattern .three::before {
+          position: absolute;
+          transform: translate(-0%, -50%);
+          top: 50%;
+          left: 2%;
+          content: "select";
+        }
+.controls_v .frame .pattern .three::after {
+          position: absolute;
+          transform: translate(-100%, -50%);
+          top: 50%;
+          left: 98%;
+          content: "start";
+        }
+.controls_v .frame .pattern .four {
+        position: absolute;
+        top: 62%;
+        width: 100%;
+        height: 25%;
+        border-radius: 5px;
+        background: #ddd;
+        z-index: 0;
+      }
+.controls_v .frame .pattern .four .select_v, .controls_v .frame .pattern .four .start_v {
+          position: absolute;
+          transform: translate(-50%, -50%);
+          top: 50%;
+          width: 35%;
+          height: 40%;
+          background: #000;
+          border-radius: 8px;
+          content: "";
+        }
+.controls_v .frame .pattern .four .select_v {
+          left: 25%;
+        }
+.controls_v .frame .pattern .four .start_v {
+          left: 75%;
+        }
+.controls_v .frame .pattern .five {
+        position: absolute;
+        height: 7%;
+        width: 100%;
+        background: #888;
+        bottom: 0%;
+        border-radius: 5px 5px 0 0;
+      }
+.controls_v .frame::before {
+      position: absolute;
+      transform: translate(-100%, -50%);
+      left: 96%;
+      top: 15%;
+      font-size: 70%;
+      content: "Nintendo";
+    }
+.controls_v .frame::after {
+      position: absolute;
+      transform: translate(-100%, -50%);
+      left: 98.5%;
+      top: 13%;
+      font-size: 50%;
+      content: "®";
+    }
+
+.game-buttons_v {
+  position: absolute;
+  width: 30%;
+  height: 50%;
+  right: 1.5%;
+  bottom: 5%;
+}
+
+.game-buttons_v .button_a, .game-buttons_v .button_b {
+    position: absolute;
+    width: 48%;
+    height: 80%;
+    right: 0%;
+    bottom: 20%;
+    border-radius: 4px;
+    background: #ddd;
+  }
+
+.game-buttons_v .button_a::before, .game-buttons_v .button_b::before {
+      position: absolute;
+      bottom: -16px;
+      right: 0;
+      color: #f00;
+      font-size: 11px;
+      font-family: "Press Start 2P", cursive;
+    }
+
+.game-buttons_v .button_a::after, .game-buttons_v .button_b::after {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      top: 50%;
+      left: 50%;
+      content: "";
+      width: 95%;
+      height: 95%;
+      border-radius: 50%;
+      background: #f00;
+    }
+
+.game-buttons_v .button_a::before, .game-buttons_v .button_b::before {
+      content: "A";
+    }
+
+.game-buttons_v .button_b {
+    left: 0%;
+  }
+
+.game-buttons_v .button_b::before {
+      content: "B";
+    }
+
+#loadButton_v {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 0%;
+  height: 38%;
+  width: 50%;
+  z-index: 2;
+  /* border: #f00 solid 1px; */
+}
+#menuButton_v {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 50%;
+  top: 0%;
+  height: 38%;
+  width: 50%;
+  z-index: 2;
+  /* border: #f00 solid 1px; */
+}
+#joyPad_v {
+  position: absolute;
+  top: 2%;
+  width: 36%;
+  height: 98%;
+  /* border: #f00 solid 1px; */
+}
+#selectButton_v {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 0%;
+  top: 38%;
+  height: 62%;
+  width: 50%;
+  z-index: 2;
+  /* border: #f00 solid 1px; */
+}
+#startButton_v {
+  position: absolute;
+  transform: translate(0%, 0%);
+  left: 50%;
+  top: 38%;
+  height: 62%;
+  width: 50%;
+  z-index: 2;
+  /* border: #f00 solid 1px; */
+}
+#joyButtons_v {
+  position: absolute;
+  top: 0%;
+  right: 0%;
+  width: 33%;
+  height: 100%; 
+  /* border: #f00 solid 1px; */
+}

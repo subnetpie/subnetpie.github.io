@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-touch-fullscreen" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+
+    <title> iJSNESv2.2</title>
+    <link rel='stylesheet' href='https://fonts.googleapis.com/css?family=Press+Start+2P'><link rel="stylesheet" href="./style.css">
+
+  </head>
+    
+  <body>
+<canvas class="screen" id="screen" width=256 height=240></canvas>
+<div class="menu" id="menu" status="off">
+  <div class="resume" id="resume"></div>
+  <div class="status"></div>
+  <div class="save_state">
+    <div class="state_save" id="stateButtonSave"></div>
+    <div class="state_load" id="stateButtonLoad"></div>
+  </div>
+  <div class="slowmo">
+    <div class="slow" data-text="off" id="slowButton" state="0"></div>
+      </div>
+</div>
+<input type="file" id="rom" style="display:none" onchange="getROM(this)"/>
+<input type="file" id="load" style="display:none" onclick="loadFile(this)"/>
+<input type="button" id="save" style="display:none" onclick="saveFile()"/>
+<div class="controls_h" id="controls_h">
+  <div class="left_frame" id="left_frame">
+    <div class="pattern_left">
+       <div class="l_one">
+        <div class="vent_zero"></div>
+        <div class="vent_one"></div>
+        <div class="vent_two"></div>
+        <div class="vent_three"></div>
+        <div class="vent_four"></div>
+        <div class="vent_five"></div>
+        <div class="vent_six"></div>
+        <div class="vent_seven"></div>
+        <div class="vent_eight"></div>
+        <div class="vent_nine"></div>    
+        <div class="vent_ten"></div>
+      </div>
+      <div class="l_two">
+        <div class="select_h"></div>
+      </div>
+      <canvas id="selectButton_h"></canvas>
+      <div class="l_three">
+        <div class="d-pad_h">
+          <div class="up"></div>
+          <div class="down"></div>
+          <div class="left"></div>
+          <div class="right"></div>
+          <div class="center"></div>
+        </div>
+      </div>
+      <canvas id="joyPad_h" width="256" height="256"></canvas> 
+      <div class="l_four"></div>
+      <div class="l_five">
+        <div class="load_h"></div>
+      </div>
+      <div class="l_six">
+        <div class="vent_zero"></div>
+        <div class="vent_one"></div>
+        <div class="vent_two"></div>
+        <div class="vent_three"></div>
+        <div class="vent_four"></div>
+        <div class="vent_five"></div>
+        <div class="vent_six"></div>
+        <div class="vent_seven"></div>
+        <div class="vent_eight"></div>
+        <div class="vent_nine"></div>    
+        <div class="vent_ten"></div>
+      </div>
+      <canvas id="loadButton_h"></canvas>
+    </div>
+  </div>
+  <div class="right_frame" id="right_frame">
+    <div class="pattern_right">
+      <div class="r_one">
+        <div class="stripe_one"></div>
+        <div class="stripe_two"></div>
+        <div class="stripe_three"></div>
+      </div>
+      <div class="r_two">
+        <div class="start_h"></div>
+      </div>
+      <div class="r_three">
+        <div class="slider_a" id="slider_a" status="init" button="button_a" led="led_a" min="#min_a" title=" A" input="input_a" knob="#knob_a" output="output_a"></div>
+        <div class="slider_b" id="slider_b" status="init" button="button_b" led="led_b" min="#min_b" title=" B" input="input_b" knob="#knob_b" output="output_b"></div>
+        <div class="game-button" id="game-button_a">
+          <div class="button" id="button_a" status="up"> 
+            <div class="led" id="led_a"></div>
+            <div class="min" id="min_a"></div>
+            <fieldset class="parent" id="parent_a">
+              <input type="number" class="inp" id="input_a" min="0" max="100" step="1" value="0" start="0" last="0">
+              <div class="knob" id="knob_a"></div>
+            </fieldset>
+            <label class="output_a" id="output_a">
+          </div>
+        <div class="game-button" id="game-button_b">
+          <div class="button" id="button_b" status="up">
+            <div class="led" id="led_b"></div>
+            <div class="min" id="min_b"></div>
+            <fieldset class="parent" id="parent_b">
+              <input type="number" class="inp" id="input_b" min="0" max="100" step="1" value="0" start="0" last="0">
+              <div class="knob" id="knob_b"></div>
+            </fieldset>
+            <label class="output_b" id="output_b">
+          </div>
+        </div>
+      </div>
+      <canvas id="slide_a"></canvas> 
+      <canvas id="slide_b"></canvas>
+      <canvas id="joyButton_a"></canvas>
+      <canvas id="joyButton_b"></canvas>    
+    </div>
+    <div class="r_four">
+      <div class="led_start" id="led_start"></div>
+    </div>
+    <div class="r_five">
+      <div class="menu_h" id="menu_h" status="off"></div>
+    </div>
+    <canvas id="menuButton_h"></canvas>
+    <div class="r_six">
+      <div class="stripe_four"></div>
+      <div class="stripe_five"></div>
+      <div class="stripe_six"></div>
+    </div>
+    <canvas id="startButton_h"></canvas>
+  </div>
+</div>
+</div>
+<div class="header_v" id="header_v"></div> 
+<div class="controls_v" id="controls_v">
+  <div class="frame">
+    <div class="d-pad_v">
+      <div class="up"></div>
+      <div class="down"></div>
+      <div class="left"></div>
+      <div class="right"></div>
+      <div class="center"></div>
+    </div>
+    <div class="pattern">
+      <div class="one"></div>
+      <div class="two">
+        <div class="load_v"></div>
+        <div class="menu_v"></div>
+      </div>
+      <canvas id="loadButton_v"></canvas>
+      <canvas id="menuButton_v" data-text="off"></canvas>
+      <div class="three"></div>
+      <div class="four">
+        <div class="select_v"></div>
+        <div class="start_v"></div>
+      </div>
+      <canvas id="selectButton_v"></canvas>
+      <canvas id="startButton_v"></canvas>
+      <div class="five"></div>
+    </div>
+    <div class="game-buttons_v">
+      <div class="button_a"></div>
+      <div class="button_b"></div>
+    </div>
+    <canvas id="joyButtons_v"></canvas>
+  </div>
+  <canvas id="joyPad_v" width="256" height="256"></canvas>
+</div>
+    <script src='./vendor/jquery.min.js'></script>
+<script src='./vendor/jsnes.min.js'></script><script  src="./script.js"></script>
+
+  </body>
+  
+</html>
