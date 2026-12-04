@@ -701,25 +701,34 @@ class speakers {
     this.buffer = new RingBuffer(this.bufferSize * 2);
   }
   
+  // Called directly by input events, before the asynchronous file picker/read.
+  unlock() {
+    if (!this.audioCtx || this.audioCtx.state === 'closed') {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      this.audioCtx = new AudioContext({ sampleRate: 48000 });
+      this.scriptNode = this.audioCtx.createScriptProcessor(1024, 0, 2);
+      this.scriptNode.onaudioprocess = this.onaudioprocess;
+      this.scriptNode.connect(this.audioCtx.destination);
+    }
+    if (this.audioCtx.state !== 'running') {
+      this.audioCtx.resume().catch(error => console.warn('Audio activation:', error));
+    }
+  }
+
   start() {
-    this.audioCtx = new window.AudioContext();
-    this.scriptNode = this.audioCtx.createScriptProcessor(1024, 0, 2);
-    this.scriptNode.onaudioprocess = this.onaudioprocess;
-    this.scriptNode.connect(this.audioCtx.destination);
+    this.active = true;
+    this.unlock();
   }
-  
+
   stop() {
-    if (this.script_processor) {
-      this.script_processor.disconnect(this.audioCtx.destination);
-      this.script_processor.onaudioprocess = null;
-      this.script_processor = null;
-    }
-    if (this.audioCtx) {
-      this.audioCtx.close();
-      this.audioCtx = null;
+    this.active = false;
+    this.buffer = new RingBuffer(this.bufferSize * 2);
+    if (this.audioCtx && this.audioCtx.state === 'running') {
+      this.audioCtx.suspend().catch(error => console.warn('Audio pause:', error));
     }
   }
-  
+
   writeSample = (left, right) => {
     if (this.buffer.size() / 2 >= this.bufferSize) {
       this.buffer.deqN(this.bufferSize / 2);
@@ -732,6 +741,12 @@ class speakers {
     var left = e.outputBuffer.getChannelData(0);
     var right = e.outputBuffer.getChannelData(1);
     var size = left.length;
+    if (!this.active) {
+      left.fill(0);
+      right.fill(0);
+      return;
+    }
+
     
     if (this.buffer.size() < size * 2 && this.onBufferUnderrun) {
       this.onBufferUnderrun(this.buffer.size(), size*2);
@@ -766,8 +781,17 @@ this.speakers = new speakers({
 
 var nes = new jsnes.NES({
   onFrame: this.setBuffer,
+  sampleRate: 48000,
   onAudioSample: this.speakers.writeSample
 });
+
+// Keep these listeners: Safari can suspend audio again after app switching.
+// Capture runs before controls preventDefault or open the file picker.
+for (const eventName of ['pointerup', 'touchend', 'click', 'keydown']) {
+  document.addEventListener(eventName, () => {
+    this.speakers.unlock();
+  }, { capture: true, passive: true });
+}
 
 function nes_init(canvas_id) {
   this.canvas = document.getElementById(canvas_id);
