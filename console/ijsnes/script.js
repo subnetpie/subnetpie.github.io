@@ -40,7 +40,7 @@ function setButtonInterval(id) {
         $(b).attr('status','up');
         clearInterval(window.intervalId_A);
       }
-    }, 1000-($(i).attr('value'))*10);  //interval
+    }, Math.max(33, 1000-($(i).attr('value'))*10));  //interval
   }
   if (id == 'slider_b') {
     nesButton = jsnes.Controller.BUTTON_B;
@@ -61,7 +61,7 @@ function setButtonInterval(id) {
         $(b).attr('status','up');
         clearInterval(window.intervalId_B);
       }
-    }, 1000-($(i).attr('value'))*20);  //interval
+    }, Math.max(33, 1000-($(i).attr('value'))*10));  //interval
   }
 }
 
@@ -123,7 +123,7 @@ function slider(id) {
   if (id == 'slider_b') {
     nesButton = jsnes.Controller.BUTTON_B;
   }
-  if ($(s).status=='init') {
+  if ($(s).attr('status')=='init') {
     s.style.setProperty('--position','25%');
     s.style.setProperty('--background','#ddd');
     $(s).attr('status','off');
@@ -218,9 +218,33 @@ var touchZones = [
   '#slowButton', '#slide_a', '#slide_b',
   '#left_frame', '#right_frame'
 ];
+// Mouse support: translate mouse events into a touch-like event.
+var mouseZone = null;
+function mouseAsTouch(e, active) {
+  var oe = e.originalEvent || e;
+  var t = { clientX: oe.clientX, clientY: oe.clientY, pageX: oe.pageX, pageY: oe.pageY };
+  return {
+    target: e.target, currentTarget: e.currentTarget,
+    touches: active ? [t] : [], changedTouches: [t],
+    preventDefault: function () { e.preventDefault(); }
+  };
+}
 touchZones.forEach(function (selector) {
   var zone = touchZones.indexOf(selector);
-  $(selector).bind('touchstart', function (e) {
+  $(selector).bind('mousedown', function (e) {
+    if (e.button !== 0) return;
+    mouseZone = this;
+    $(this).triggerHandler('touchstart', [mouseAsTouch(e, true)]);
+  }).bind('mousemove', function (e) {
+    if (mouseZone !== this) return;
+    $(this).triggerHandler('touchmove', [mouseAsTouch(e, true)]);
+  }).bind('mouseup mouseleave', function (e) {
+    if (mouseZone !== this) return;
+    mouseZone = null;
+    $(this).triggerHandler('touchend', [mouseAsTouch(e, false)]);
+  });
+  $(selector).bind('touchstart', function (e, synth) {
+    if (synth) e = synth; else if (e.originalEvent) { e.touches = e.originalEvent.touches; }
     // TOUCH START
     e.preventDefault();
     switch (zone) {
@@ -240,7 +264,7 @@ touchZones.forEach(function (selector) {
         if ($('#slider_a').attr('status')=='on') {
           if (I2 == 0) I2 = e.touches.length;
           WY = Math.round(e.touches[I2 - 1].pageY);
-          $('slide_a').attr('start', WY);
+          $('#input_a').attr('start', WY).attr('last', 0);
         } else {
         nes.buttonDown(player,jsnes.Controller.BUTTON_A);
           led_a.style.backgroundColor = '#f00';
@@ -250,22 +274,25 @@ touchZones.forEach(function (selector) {
         if ($('#slider_b').attr('status')=='on') {
           if (I2 == 0) I2 = e.touches.length;
           WY = Math.round(e.touches[I2 - 1].pageY);
-          $('#slider_b').attr('start', WY);
+          $('#input_b').attr('start', WY).attr('last', 0);
         } else {
         nes.buttonDown(player,jsnes.Controller.BUTTON_B);
           led_b.style.backgroundColor = '#f00';
         }
       break;
+      case 6: // Portrait A/B Press
+        portraitAB(e, this);
+      break;
       default: break;
     }
   // TOUCH MOVE
-  }).bind('touchmove', function (e) {
+  }).bind('touchmove', function (e, synth) {
+      if (synth) e = synth; else if (e.originalEvent) { e.touches = e.originalEvent.touches; }
       e.preventDefault();
       switch (zone) {
         case 3: // JoyPad Move
-          if (I1 > e.touches.length) {
-            I1 = Math.max(0, I1 - 1);
-          }
+          if (I1 > e.touches.length) I1 = e.touches.length;
+          if (I1 < 1) break;
           getPos(e, e.target, I1);
           X1 = X; Y1 = Y;
           setDpad(player, X1, Y1);
@@ -286,11 +313,16 @@ touchZones.forEach(function (selector) {
             knob('slider_b', WY);
           }
         break;
+
+        case 6: // Portrait A/B Move
+          portraitAB(e, this);
+        break;
           
         default: break;
       }
     }) // TOUCH END
-    .bind('touchend', function (e) {
+    .bind('touchend', function (e, synth) {
+    if (synth) e = synth; else if (e.originalEvent) { e.touches = e.originalEvent.touches; }
     e.preventDefault();
     switch (zone) {
       case 0: // Select Release
@@ -331,6 +363,11 @@ touchZones.forEach(function (selector) {
         led_b.style.backgroundColor = '#500';
         I2 = 0;
       break;
+      case 6: // Portrait A/B Release
+        if (e.touches.length) { portraitAB(e, this); break; }
+        nes.buttonUp(player, jsnes.Controller.BUTTON_A);
+        nes.buttonUp(player, jsnes.Controller.BUTTON_B);
+      break;
       case 7: // Menu (pause)
         if($('#menu_h').attr('status')=='on') {
           $('#menu').hide();
@@ -344,6 +381,7 @@ touchZones.forEach(function (selector) {
       break;
       case 8: // Resume
         $('#menu_h').attr('status', 'off');
+        $('#menu').hide();
         composeScreen();
         start();
       break;
@@ -361,8 +399,8 @@ touchZones.forEach(function (selector) {
         } else {
           $(this).attr('state', '1');
           $(this).attr('data-text', 'on');
-//           setButtonInterval (player, this, "led_start", button, 66);
         }
+        setSlowMotion($(this).attr('data-text') == 'on');
       break;
       case 12: // Turbo Switch A
         slider('slider_a');
@@ -384,6 +422,25 @@ touchZones.forEach(function (selector) {
     }
   })
 });
+
+// PORTRAIT A/B: left half of #joyButtons_v is B, right half is A.
+function portraitAB(e, el) {
+  var rect = el.getBoundingClientRect(), a = false, b = false;
+  for (var k = 0; k < e.touches.length; k++) {
+    var t = e.touches[k];
+    if (t.clientX < rect.left || t.clientX > rect.right ||
+        t.clientY < rect.top || t.clientY > rect.bottom) continue;
+    if (t.clientX - rect.left < rect.width / 2) b = true; else a = true;
+  }
+  (a ? nes.buttonDown : nes.buttonUp)(player, jsnes.Controller.BUTTON_A);
+  (b ? nes.buttonDown : nes.buttonUp)(player, jsnes.Controller.BUTTON_B);
+}
+
+// SLOW MOTION: run the frame timer at half speed while enabled.
+function setSlowMotion(on) {
+  frameTimer.interval = 1e3 / (on ? FPS / 2 : FPS);
+  frameTimer.lastFrameTime = false;
+}
 
 // TOUCH ZAPPER //
 const screen = document.getElementById('screen');
@@ -410,6 +467,7 @@ screen.addEventListener('touchend', function () {
 
 // GET TOUCH POSITION //
 function getPos(e, element, ind) {
+  if (!e.touches || ind < 1 || !e.touches[ind - 1]) return;
   var rect = e.target.getBoundingClientRect();
   X = Math.round(
     ((e.touches[ind - 1].clientX - rect.left) / (rect.right - rect.left)) *
@@ -464,6 +522,10 @@ function setDpad(player, joypadX, joypadY) {
 
 // KEYBOARD CONTROLS //
 document.addEventListener("keydown", (event) => {
+  if (event.keyCode === 49) {
+    if (!event.repeat) $("#rom").trigger("click");
+    return;
+  }
   keyboard(nes.buttonDown, event);
 });
 document.addEventListener("keyup", (event) => {
@@ -473,9 +535,6 @@ document.addEventListener("keyup", (event) => {
 function keyboard(callback, event) {
   var player = 1;
   switch (event.keyCode) {
-    case 49: // Load
-      $("#rom").trigger("click");
-      break;
     case 38: // UP
       callback(player, jsnes.Controller.BUTTON_UP);
       break;
@@ -502,8 +561,9 @@ function keyboard(callback, event) {
     case 13: // Return
       callback(player, jsnes.Controller.BUTTON_START);
       break;
-    default: break;
+    default: return;
   }
+  event.preventDefault();
 }
 
 // COMPOSE SCREEN //
@@ -645,37 +705,47 @@ function saveFile() {
     type: "text/plain;charset=utf-8"
   });
   var evt = document.createElement("a");
-  evt.href = "data:text/json;," + saveData;
+  evt.href = URL.createObjectURL(blob);
   evt.download = saveName;
+  document.body.appendChild(evt);
   evt.click();
   document.body.removeChild(evt);
+  setTimeout(function () { URL.revokeObjectURL(evt.href); }, 1000);
 }
 
 // LOAD STATE File Load
 function loadFile(input) {
-  file = input.files[0];
-  var blob = new Blob([file], {
-    type: "text/plain;charset=utf-8"
-  });
-  fr = new FileReader();
+  var file = input.files && input.files[0];
+  if (!file) return;
+  var fr = new FileReader();
   fr.onload = function () {
-    var saveData = fr.result;
-    // var decodedData = JSON.parse(saveData);
-    nes.fromJSON(saveData);
-    // window.requestAnimationFrame(onAnimationFrame);
+    try {
+      nes.fromJSON(JSON.parse(fr.result));
+      frameTimer.generateFrame();
+      frameTimer.onWriteFrame();
+    } catch (err) {
+      console.warn('Save file load failed:', err);
+    }
+    input.value = '';
   };
-  fr.readAsBinaryString(blob);
+  fr.readAsText(file);
 }
 
 // ROM Loading
 function getROM(input) {
-  file = input.files[0];
-  nes.currentRom = file.name;
-  fr = new FileReader();
+  var file = input.files && input.files[0];
+  if (!file) return; // picker cancelled
+  var fr = new FileReader();
   fr.onload = function () {
-    var rom_data = fr.result;
-    nes.loadROM(rom_data);
-    start();
+    try {
+      stop();
+      nes.loadROM(fr.result);
+      nes.currentRom = file.name;
+      start();
+    } catch (err) {
+      console.warn('ROM load failed:', err);
+    }
+    input.value = ''; // allow re-selecting the same file
   };
   fr.readAsBinaryString(file);
 }
@@ -706,7 +776,16 @@ class speakers {
     if (!this.audioCtx || this.audioCtx.state === 'closed') {
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (!AudioContext) return;
-      this.audioCtx = new AudioContext({ sampleRate: 48000 });
+      try {
+        this.audioCtx = new AudioContext({ sampleRate: 48000 });
+      } catch (err) {
+        this.audioCtx = new AudioContext();
+      }
+      // Match JSNES output to the real device rate (Safari/Bluetooth may force 44.1 kHz).
+      if (typeof nes !== 'undefined' && nes.opts.sampleRate !== this.audioCtx.sampleRate) {
+        nes.opts.sampleRate = this.audioCtx.sampleRate;
+        if (nes.papu) { nes.papu.sampleRate = this.audioCtx.sampleRate; nes.papu.setFrameRate(60); }
+      }
       this.scriptNode = this.audioCtx.createScriptProcessor(1024, 0, 2);
       this.scriptNode.onaudioprocess = this.onaudioprocess;
       this.scriptNode.connect(this.audioCtx.destination);
@@ -771,7 +850,7 @@ class speakers {
 
 this.speakers = new speakers({
   onBufferUnderrun: (actualSize, desiredSize) => {
-    if ($("#menu").attr("data-text")==="on") { return; }
+    if ($("#menu_h").attr("status")==="on") { return; }
     this.frameTimer.generateFrame();
     if (this.speakers.buffer.size() < desiredSize) {
       this.frameTimer.generateFrame();

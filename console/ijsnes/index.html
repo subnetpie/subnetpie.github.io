@@ -27,7 +27,7 @@
       </div>
 </div>
 <input type="file" id="rom" style="display:none" onchange="getROM(this)"/>
-<input type="file" id="load" style="display:none" onclick="loadFile(this)"/>
+<input type="file" id="load" style="display:none" onchange="loadFile(this)"/>
 <input type="button" id="save" style="display:none" onclick="saveFile()"/>
 <div class="controls_h" id="controls_h">
   <div class="left_frame" id="left_frame">
@@ -100,8 +100,9 @@
               <input type="number" class="inp" id="input_a" min="0" max="100" step="1" value="0" start="0" last="0">
               <div class="knob" id="knob_a"></div>
             </fieldset>
-            <label class="output_a" id="output_a">
+            <label class="output_a" id="output_a"></label>
           </div>
+        </div>
         <div class="game-button" id="game-button_b">
           <div class="button" id="button_b" status="up">
             <div class="led" id="led_b"></div>
@@ -110,7 +111,7 @@
               <input type="number" class="inp" id="input_b" min="0" max="100" step="1" value="0" start="0" last="0">
               <div class="knob" id="knob_b"></div>
             </fieldset>
-            <label class="output_b" id="output_b">
+            <label class="output_b" id="output_b"></label>
           </div>
         </div>
       </div>
@@ -133,7 +134,6 @@
     </div>
     <canvas id="startButton_h"></canvas>
   </div>
-</div>
 </div>
 <div class="header_v" id="header_v"></div> 
 <div class="controls_v" id="controls_v">
@@ -171,7 +171,7 @@
   <canvas id="joyPad_v" width="256" height="256"></canvas>
 </div>
     <script src='./vendor/jquery.min.js'></script>
-<script src='./vendor/jsnes.min.js'></script><script  src="./script.js?v=audio-unlock-1"></script>
+<script src='./vendor/jsnes.min.js'></script><script  src="./script.js?v=fixes-1"></script>
 
   </body>
   
