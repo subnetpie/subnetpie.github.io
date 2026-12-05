@@ -124,9 +124,12 @@ function slider(id) {
     nesButton = jsnes.Controller.BUTTON_B;
   }
   if ($(s).attr('status')=='init') {
+    s.style.backgroundColor = '#888';
     s.style.setProperty('--position','25%');
     s.style.setProperty('--background','#ddd');
     $(s).attr('status','off');
+    $(knb).hide();
+    $(min).hide();
     $(o).attr('data-before',ttl);
   } else if ($(s).attr('status')=='off') {
     s.style.backgroundColor = '#ddd';
