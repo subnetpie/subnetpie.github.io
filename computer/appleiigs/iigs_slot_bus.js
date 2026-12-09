@@ -1,4 +1,4 @@
-import {Motherboard} from "./motherboard.js?v=20261102-35boot1";
+import {Motherboard} from "./motherboard.js?v=20261209-floppy-write1";
 import {ProDOSBlockDevice} from "./prodos_block.js?v=20261102-35boot1";
 import {loadIIgsConfiguration} from "./iigs_configuration.js?v=20261102-35boot1";
 

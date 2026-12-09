@@ -42,7 +42,10 @@ function state(id){
     name=media?.name||'';writeProtected=media?!media.data||!!media.writeProtected:true;writable=!!media?.data;dirty=!!media?.dirty;
   }else if(ep.controller==='disk2'){
     const disk=b?.floppy525?._disks?.[ep.index];media=disk?.medium?physicalMedia()[ep.id]||null:null;
-    name=disk?.medium?disk.name||media?.name||'':'';writeProtected=true;writable=false;
+    name=disk?.medium?disk.name||media?.name||'':'';
+    writable=!!b?.floppy525?.canWrite(ep.index);
+    writeProtected=!writable||!!disk.write_protect;
+    dirty=!!disk?.medium?.dirty;
   }else{
     const disk=b?.prodosBlock?.drives?.[ep.index];
     // Older persistence code also mirrors 800K 3.5 media through the block
@@ -154,6 +157,8 @@ function setWriteProtected(id,value){
   const ep=endpoint(id),b=board();if(!ep||!b)return false;
   if(ep.controller==='iigs35'){
     const media=b.memory?.floppy35Drives?.[ep.index]?.media;if(media)media.writeProtected=!!value;
+  }else if(ep.controller==='disk2'){
+    if(!b.floppy525?.setWriteProtected(ep.index,value))return false;
   }else if(ep.controller==='smartport'){
     const disk=b.prodosBlock?.drives?.[ep.index];if(disk)disk.writeProtected=!!value;
   }else return false;
@@ -180,6 +185,10 @@ function download(id){
     const snapshot=exportHardDrive(b,ep.index);data=snapshot.data;name=snapshot.name;
   }else if(ep.controller==='iigs35'){
     data=s.media.data;name=(s.name||`slot5-drive${ep.unit}.po`).replace(/\.2mg$/i,'.po');
+  }else if(ep.controller==='disk2'){
+    data=b.floppy525.exportDisk(ep.index);
+    if(!data)return false;
+    name=s.name.replace(/\.[^.]+$/,'')+'.dsk';
   }else return false;
   const url=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));
   const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);

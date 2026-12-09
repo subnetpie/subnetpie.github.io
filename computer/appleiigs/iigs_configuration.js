@@ -1,4 +1,4 @@
-import {Motherboard} from "./motherboard.js?v=20261102-35boot1";
+import {Motherboard} from "./motherboard.js?v=20261209-floppy-write1";
 import {ProDOSBlockDevice} from "./prodos_block.js?v=20261102-35boot1";
 import {Floppy525} from "./FloppyWoz525.js?v=20261102-disk-lifecycle1";
 import {Floppy35} from "./floppy35.js?v=20260928-trackcache1";

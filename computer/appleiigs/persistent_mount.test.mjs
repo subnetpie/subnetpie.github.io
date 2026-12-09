@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createBrowserMachine} from './test-support/browser-machine.mjs';
-const {saveIIgsConfiguration}=await import('./iigs_configuration.js?v=20261102-35boot1');
+const {saveIIgsConfiguration}=await import('./iigs_configuration.js?v=20261209-floppy-write1');
 const {mountRecord}=await import('./iigs_persistent_boot.js?v=20261108-startup-mount1');
 
 function record(id,name,size,marker=0) {

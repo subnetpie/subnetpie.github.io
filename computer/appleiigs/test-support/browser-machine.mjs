@@ -20,13 +20,13 @@ function prepareDocument(){
   document.getElementById=()=>null;document.querySelectorAll=()=>[];document.documentElement={};
 }
 prepareDocument();
-await import('../iigs_configuration.js?v=20261102-35boot1');
-await import('../iigs_slot4_devices.js?v=20261102-35boot1');
-await import('../iigs_slot_bus.js?v=20261102-35boot1');
-await import('../iigs_extra_drives.js?v=20261102-35boot1');
+await import('../iigs_configuration.js?v=20261209-floppy-write1');
+await import('../iigs_slot4_devices.js?v=20261209-floppy-write1');
+await import('../iigs_slot_bus.js?v=20261209-floppy-write1');
+await import('../iigs_extra_drives.js?v=20261209-floppy-write1');
 await import('../iigs_persistent_boot.js?v=20261108-startup-mount1');
-await import('../iigs_storage_registry.js?v=20261102-35boot1');
-const {Motherboard}=await import('../motherboard.js?v=20261102-35boot1');
+await import('../iigs_storage_registry.js?v=20261209-floppy-write1');
+const {Motherboard}=await import('../motherboard.js?v=20261209-floppy-write1');
 
 export function createBrowserMachine(){
   settings.clear();

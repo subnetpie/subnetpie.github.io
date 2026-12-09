@@ -7,7 +7,7 @@
 //  https://www.gnu.org/licenses/gpl.html
 //
 //  DSK support is nibble-stream based.
-//  WOZ 1 and WOZ 2 read-only mount support for 5.25" images.
+//  Sector writes for DSK; WOZ 1, WOZ 2 and NIB mounts are read-only.
 //
 //  WOZ reads use CPU-cycle timing and a bit-level read sequencer.
 //  Completed nibbles remain visible briefly, then the latch exposes the
@@ -29,6 +29,30 @@ const write_62 = [
     0xd6,0xd7,0xd9,0xda,0xdb,0xdc,0xdd,0xde,0xdf,0xe5,0xe6,0xe7,0xe9,0xea,0xeb,0xec,
     0xed,0xee,0xef,0xf2,0xf3,0xf4,0xf5,0xf6,0xf7,0xf9,0xfa,0xfb,0xfc,0xfd,0xfe,0xff
 ];
+
+const dataPrologue = [0xd5,0xaa,0xad];
+const decode62 = new Int16Array(256).fill(-1);
+write_62.forEach((byte, i) => { decode62[byte] = i; });
+
+function decodeDataField(field) {
+    if(field.length !== 348 || field[346] !== 0xde || field[347] !== 0xaa) return null;
+    const gcr = new Uint8Array(342);
+    let last = 0;
+    for(let i=0; i<342; i++) {
+        const n = decode62[field[i+3]];
+        if(n < 0) return null;
+        gcr[i] = (last ^= n);
+    }
+    if(decode62[field[345]] !== last) return null;
+    const bytes = new Uint8Array(256);
+    for(let i=0; i<256; i++) {
+        const aux = i % 86;
+        const low = gcr[aux] & 3;
+        bytes[i] = (gcr[i+86] << 2) | ((low & 1) << 1) | (low >> 1);
+        gcr[aux] >>= 2;
+    }
+    return bytes;
+}
 
 // DOS 3.3 physical sector interleave  (ProDOS_2_4_2.dsk 8d2b-8d3b)
 const sec_int = [0x00,0x0d,0x0b,0x09,0x07,0x05,0x03,0x01,0x0e,0x0c,0x0a,0x08,0x06,0x04,0x02,0x0f];
@@ -74,12 +98,15 @@ class DskMedium extends BaseMedium
     constructor(name, src, sectorEncoder) {
         super();
         this.name = name;
+        this.data = src.slice();  // Never change the caller's input image.
+        this.sectorEncoder = sectorEncoder;
+        this.dirty = false;
         this.track_bytes = new Array(35);
 
         for(let t = 0; t < 35; t++) {
             let track = [];
             for(let s = 0; s < 16; s++) {
-                track = track.concat(sectorEncoder(src, t, s));
+                track = track.concat(sectorEncoder(this.data, t, s));
             }
             this.track_bytes[t] = new Uint8Array(track);
         }
@@ -90,6 +117,28 @@ class DskMedium extends BaseMedium
         if(!track || !track.length) return 0;
         if(this.byte_pos >= track.length) this.byte_pos = 0;
         return track[this.byte_pos++];
+    }
+
+    writeTarget() {
+        const track = this.head_pos >> 2;
+        const trackData = this.track_bytes[track];
+        if (!trackData) return null;
+        const stride = trackData.length / 16;
+        const slot = Math.floor(this.byte_pos / stride);
+        const offset = this.byte_pos - slot * stride;
+        // Standard writes follow a matched address field. Refuse writes from
+        // other positions (e.g. formatting or an unidentified sector).
+        return slot < 16 && offset >= 31 && offset <= 44 ? {track,slot,stride} : null;
+    }
+
+    commitSector(target, bytes) {
+        if (target.track !== (this.head_pos >> 2)) return false;
+        const {track,slot,stride}=target;
+        this.data.set(bytes, (track*16+slot)*256);
+        this.track_bytes[track].set(this.sectorEncoder(this.data, track, slot), slot*stride);
+        this.byte_pos = (slot+1)*stride;
+        this.dirty = true;
+        return true;
     }
 }
 
@@ -334,8 +383,7 @@ class Disk
         this.led_cb = led_cb;
 
         this.name          = "";
-        // The current nibble/WOZ engine has no write sequencer. Advertise
-        // read-only media instead of allowing firmware to attempt writes.
+        // Sector images mount protected by default; WOZ and NIB stay read-only.
         this.write_protect = true;
         this.motor_on      = false;
         this.medium        = null;
@@ -373,7 +421,7 @@ class Disk
     mount_medium(name, medium, cycles = 0) {
         this.name          = name;
         this.medium        = medium;
-        this.write_protect = true; // write sequencing is not implemented for either format
+        this.write_protect = true;
         if(this.medium) {
             this.medium.set_head_pos(this.head_pos);
             this.medium.reset_rotation(cycles);
@@ -450,7 +498,7 @@ export class Floppy525
         if((addr & 0xf800) !== 0xc000) return undefined;
 
         if((addr & 0xfff0) === this._addr_sel)
-            return this.select(addr & 0x000f, true);
+            return this.select(addr & 0x000f, true, val);
 
         if((addr & 0xff00) === this._addr_io)
             return 0;  // writes to ROM space silently consumed
@@ -463,10 +511,46 @@ export class Floppy525
     // -----------------------------------------------------------------------
     // Soft-switch dispatcher  (Disk II ref manual p.6-2)
     // -----------------------------------------------------------------------
-    select(op, io_write) {
+    cancelWrite() {
+        this._sectorWrite = null;
+        this._writeLatch = undefined;
+    }
+
+    setWriteProtected(num, value) {
+        const disk = this._disks[num];
+        if (!(disk?.medium instanceof DskMedium)) return false;
+        disk.write_protect = !!value;
+        if (this._active_disk === disk) this.cancelWrite();
+        return true;
+    }
+
+    canWrite(num) { return this._disks[num]?.medium instanceof DskMedium; }
+
+    exportDisk(num) {
+        return this.canWrite(num) ? this._disks[num].medium.data.slice() : null;
+    }
+
+    writeByte(byte) {
+        const w = this._sectorWrite, disk = this._active_disk;
+        if (!w || disk !== w.disk || disk.medium !== w.medium || disk.write_protect || byte === undefined) return;
+        if (w.field.length < 3) {
+            if (byte === dataPrologue[w.field.length]) w.field.push(byte);
+            else if (w.field.length || byte !== 0xff || ++w.sync > 128) this.cancelWrite();
+            return;
+        }
+        w.field.push(byte);
+        if (w.field.length === 348) {
+            const bytes = decodeDataField(w.field);
+            if (bytes) w.medium.commitSector(w.target, bytes);
+            this._sectorWrite = null;
+        }
+    }
+
+    select(op, io_write, value) {
         if(this.trace) this.trace({op:op.toString(16),data:{write:io_write,head:this._active_disk.head_pos,motor:this._active_disk.motor_on}});
         switch(op) {
             case 0x08:  // motor off
+                this.cancelWrite();
                 this._disks[0].set_led(false);
                 this._disks[1].set_led(false);
                 break;
@@ -476,33 +560,54 @@ export class Floppy525
                 break;
 
             case 0x0a:  // engage drive 1
+                if (this._active_disk !== this._disks[0]) this.cancelWrite();
                 this._disks[1].set_led(false);
                 this._active_disk = this._disks[0];
                 if(this._active_disk.motor_on) this._active_disk.set_led(true);
                 break;
 
             case 0x0b:  // engage drive 2
+                if (this._active_disk !== this._disks[1]) this.cancelWrite();
                 this._disks[0].set_led(false);
                 this._active_disk = this._disks[1];
                 if(this._active_disk.motor_on) this._active_disk.set_led(true);
                 break;
 
-            case 0x0c:  // Q6L — data strobe; read returns latch value
-                if(!io_write) return this._active_disk.read(this._get_cycles());
+            case 0x0c:  // Q6L: strobe the write latch, or read the next nibble
+                if (this._write_disk) {
+                    this.writeByte(this._writeLatch);
+                    this._writeLatch = undefined;
+                    return 0x80;
+                }
+                if (!io_write) return this._active_disk.read(this._get_cycles());
                 break;
 
-            case 0x0d:  // Q6H — latch data (write mode; not implemented)
+            case 0x0d:  // Q6H: load the latch or sense the write-protect notch
+                if (this._write_disk && io_write) this._writeLatch = value;
+                if (!this._write_disk && !io_write && this.canWrite(this._active_disk.num))
+                    return this._active_disk.write_protect ? 0x80 : 0;
                 break;
 
-            case 0x0e:  // Q7L — latch input (read mode)
-            case 0x0f:  // Q7H — latch output (write mode)
-                this._write_disk = (op & 0x01) !== 0;
+            case 0x0e:  // Q7L: leave write mode
+                this.cancelWrite();
+                this._write_disk = false;
                 break;
+
+            case 0x0f: {  // Q7H: begin a write at the sector just located by RWTS
+                const disk = this._active_disk, medium = disk.medium;
+                if (!this._write_disk && disk.motor_on && !disk.write_protect && medium instanceof DskMedium) {
+                    const target = medium.writeTarget();
+                    this._sectorWrite = target ? {disk,medium,target,field:[],sync:0} : null;
+                }
+                this._write_disk = true;
+                if (io_write) this._writeLatch = value;
+                break;
+            }
 
             default:    // 0x00-0x07 — phase magnet control
                 // Odd address = phase ON; even = phase OFF (ignored — head only
                 // steps on a rising edge, and set_phase handles direction).
-                if(op & 0x01) this._active_disk.set_phase((op >> 1) & 0x03);
+                if(op & 0x01) { this.cancelWrite(); this._active_disk.set_phase((op >> 1) & 0x03); }
                 break;
         }
         return 0;
@@ -595,6 +700,7 @@ export class Floppy525
 
     eject(num) {
         if(num !== 0 && num !== 1) throw new Error("Invalid drive");
+        if (this._active_disk === this._disks[num]) this.cancelWrite();
         this._disks[num].eject();
     }
 
@@ -603,5 +709,6 @@ export class Floppy525
         this._disks[1].reset();
         this._active_disk = this._disks[0];
         this._write_disk  = false;
+        this.cancelWrite();
     }
 }

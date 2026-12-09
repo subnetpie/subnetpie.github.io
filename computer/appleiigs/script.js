@@ -153,7 +153,7 @@ function chooseArchiveImage(name, entries) {
   });
 }
 
-import { Motherboard } from "./motherboard.js?v=20261102-35boot1";
+import { Motherboard } from "./motherboard.js?v=20261209-floppy-write1";
 
 class Drive {
   constructor(num, display, led, dialog, restart=true) {

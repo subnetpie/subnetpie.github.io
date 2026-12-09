@@ -22,7 +22,7 @@ import {HiresDisplay} from "./display_hires.js?v=20260928-pageflipram1";
 import {LoresDisplay} from "./display_lores.js";
 import {DoubleHiresDisplay} from "./display_double_hires.js?v=20260928-pageflipram1";
 import {Keyboard} from "./keyboard.js?v=20260930-keyboard";
-import {Floppy525} from "./FloppyWoz525.js?v=20261102-disk-lifecycle1";
+import {Floppy525} from "./FloppyWoz525.js?v=20261209-floppy-write1";
 import {AppleAudio} from "./apple_audio.js?v=20261004-mb1";
 import {ProDOSBlockDevice} from "./prodos_block.js?v=20261102-35boot1";
 import {IIgsVideo} from "./video_iigs.js?v=20261002-dither-blend";

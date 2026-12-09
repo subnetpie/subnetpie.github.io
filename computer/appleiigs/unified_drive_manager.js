@@ -64,7 +64,11 @@
       if(!button||!r)return;
       const id=r.dataset.storageId;
       if(button.hasAttribute('data-storage-insert')){qs('[data-storage-input]',r)?.click();return;}
-      if(button.hasAttribute('data-storage-eject')){await svc.eject(id);sync();return;}
+      if(button.hasAttribute('data-storage-eject')){
+        const s=svc.state(id);
+        if(s?.controller==='disk2'&&s.dirty&&!confirm('This floppy has changes. Eject it? Download the image first if you need to keep them.'))return;
+        await svc.eject(id);sync();return;
+      }
       if(button.hasAttribute('data-storage-download')){try{svc.download(id);}catch(err){alert(err?.message||String(err));}return;}
       if(button.hasAttribute('data-storage-boot')){
         const ep=svc.endpoint(id),target=ep?.persistenceId||'auto';
@@ -82,6 +86,7 @@
       }
       if(button.hasAttribute('data-storage-more')){
         const details=qs('[data-storage-details]',r);details.hidden=!details.hidden;
+        if(!details.hidden)sync();
         button.setAttribute('aria-expanded',details.hidden?'false':'true');
       }
     });
@@ -91,6 +96,10 @@
       const id=r.dataset.storageId;
       if(event.target.hasAttribute('data-storage-input')){
         const file=event.target.files?.[0];if(!file)return;
+        const old=svc.state(id);
+        if(old?.controller==='disk2'&&old.dirty&&!confirm('Replace this modified floppy? Download the current image first if you need to keep its changes.')){
+          event.target.value='';return;
+        }
         try{await svc.mountFile(id,file);}catch(err){alert(err?.message||String(err));}
         event.target.value='';sync();return;
       }
@@ -123,10 +132,12 @@
       if(!s.mounted){more.setAttribute('aria-expanded','false');details.hidden=true;}
       const protect=qs('[data-storage-protect]',r),download=qs('[data-storage-download]',r),keep=qs('[data-storage-persist]',r);
       protect.checked=!!s.writeProtected;protect.disabled=!s.mounted||!s.writable;
-      download.disabled=!s.mounted||!(ep.controller==='smartport'||ep.controller==='iigs35');
+      download.disabled=!s.mounted||!(ep.controller==='smartport'||ep.controller==='iigs35'||s.writable);
       keep.checked=!!settings.keep?.[ep.persistenceId];
       keep.disabled=!s.mounted;
-      qs('[data-storage-status]',r).textContent=!s.mounted?'':s.dirty?'Modified in this session.':s.writeProtected?'Mounted read-only.':'Mounted and writable.';
+      qs('[data-storage-status]',r).textContent=!s.mounted?'':ep.controller==='disk2'&&s.writable
+        ? (s.dirty?'Modified. Download the image to keep changes.':s.writeProtected?'Write-protected. Uncheck to allow saves.':'Writable. Download the image after saving.')
+        : s.dirty?'Modified in this session.':s.writeProtected?'Mounted read-only.':'Mounted and writable.';
     }
   }
 
