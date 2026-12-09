@@ -11,7 +11,9 @@ const khz = machineType === "iigs" ? 2800 : 1020.5;
 let motherboard;
 let screenMouse;
 let keyboardInput;
-import {createKeyboardInput,resetWithKeyboard} from "./keyboard_input.js?v=20261102-keyboard-reset1";
+let keyboardPaste;
+import {attachKeyboardPaste,cancelPasteOnReset} from "./keyboard_paste.js?v=20261209-paste1";
+import {createKeyboardInput,resetWithKeyboard} from "./keyboard_input.js?v=20261209-paste1";
 import {attachTouchKeyboard} from "./touch_keyboard.js?v=20261102-keyboard-reset1";
 import {attachHostKeyboard} from "./host_keyboard.js?v=20261102-keyboard-reset1";
 let emulatorSurface = null;
@@ -131,7 +133,7 @@ var joyPad = document.getElementById("joyPadCanvas");
 var joyPadCtx = joyPad.getContext("2d");
 var joyButtons = document.getElementById("joyButtonsCanvas");
 var joyButtonsCtx = joyButtons.getContext("2d");
-document.oncontextmenu = new Function("return false;");
+document.oncontextmenu = event => !!event.target?.closest?.("#pasteDialog");
 
 import {decodeMedia, isZip, readZipEntries, mountMedia, ejectMedia} from './media.js?v=20261102-35boot1';
 
@@ -306,6 +308,7 @@ function on_interval(now_ms) {
   try {
     if(perfMode) motherboard.setPerfEnabled(true);
     motherboard.clock(cycles);
+    if (!document.hidden && cycles > 0) keyboardPaste?.tick(elapsed);
     const io = motherboard.io_manager;
     const renderStart=perfMode ? performance.now() : 0;
     if(motherboard.iigsEnabled && motherboard.video_iigs && motherboard.video_iigs.isSuperHires()) {
@@ -369,7 +372,9 @@ function init() {
     const status=document.getElementById('writeStatus'+drive);
     if(status&&disk.persistenceKey)status.textContent='Changes are being saved automatically in this browser.';
   });
-  keyboardInput=createKeyboardInput(motherboard.keyboard,motherboard.iigsEnabled?motherboard.memory.adb:null,joyValues);
+  keyboardPaste=attachKeyboardPaste({board:motherboard,running:()=>!!interval});
+  cancelPasteOnReset(motherboard,keyboardPaste);
+  keyboardInput=createKeyboardInput(motherboard.keyboard,motherboard.iigsEnabled?motherboard.memory.adb:null,joyValues,keyboardPaste.cancel);
   motherboard.floppy35Block?.setWriteListener((drive,disk,block)=>diskPersistenceWriter.write(drive,disk,block));
   attachHostKeyboard(motherboard.keyboard,motherboard.iigsEnabled?motherboard.memory.adb:null,joyValues,document,window,keyboardInput);
   attachTouchKeyboard(keyboardInput,buttonReset);

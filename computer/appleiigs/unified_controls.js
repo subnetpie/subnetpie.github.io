@@ -86,6 +86,10 @@
           <button type="button" class="unified-choice" id="unifiedKeyboard">Keyboard</button>
           <button type="button" class="unified-choice" id="unifiedJoystick">Joystick</button>
         </div><p class="unified-note">On iPad and desktop both are off by default so physical input can control the IIgs unobstructed.</p></div>
+        <div class="unified-section"><h3>Text entry</h3>
+          <button type="button" class="unified-action" data-proxy="buttonPaste">Paste text</button>
+          <p class="unified-note">Type pasted Monitor listings or Applesoft programs into the emulator.</p>
+        </div>
         <div class="unified-section unified-joystick-settings" id="unifiedJoystickSettings" hidden>
           <h3>Joystick</h3>
           <div class="unified-setting-row"><span>Mode</span><button type="button" class="unified-choice" data-joy-proxy="buttonMode">Analog</button></div>
@@ -133,7 +137,10 @@
     });
     panel.querySelector('#unifiedPanelClose').addEventListener('click',closePanel);
 
-    panel.querySelectorAll('[data-proxy]').forEach(b=>b.addEventListener('click',()=>click(b.dataset.proxy)));
+    panel.querySelectorAll('[data-proxy]').forEach(b=>b.addEventListener('click',()=>{
+      if(b.dataset.proxy==='buttonPaste')closePanel();
+      click(b.dataset.proxy);
+    }));
     panel.querySelector('#unifiedConfiguration').addEventListener('click',()=>{
       const candidate=document.querySelector('#buttonIIgsConfiguration,#iigsConfigButton,[data-iigs-config],button[aria-label*="configuration" i],button[title*="configuration" i]');
       if(candidate)candidate.click();

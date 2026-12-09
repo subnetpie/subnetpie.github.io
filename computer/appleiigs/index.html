@@ -5,9 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
     <title>Apple 2ios</title>
-    <script src="./touch-guard.js?v=20261009-edit1"></script>
+    <script src="./touch-guard.js?v=20261209-paste1"></script>
     <link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Rubik'>
-<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Russo+One&amp;display=swap'><link rel="stylesheet" href="./style.css?v=20261102-keyboard-reset1">
+<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Russo+One&amp;display=swap'><link rel="stylesheet" href="./style.css?v=20261209-paste1">
 
   </head>
     
@@ -179,6 +179,23 @@
   </form>
 </dialog>
 
+<dialog id="pasteDialog" aria-labelledby="pasteTitle">
+  <h2 id="pasteTitle">Paste text into the Apple II</h2>
+  <p id="pasteHelp">Open the Monitor or Applesoft prompt first. Paste or type below, then send it as keystrokes.</p>
+  <textarea id="pasteInput" aria-label="Text to type into the Apple II" aria-describedby="pasteHelp"
+    rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+  <label id="pasteReturnLabel"><input type="checkbox" id="pasteReturn"> Add Return after the last line</label>
+  <div id="pasteError" role="alert"></div>
+  <form method="dialog" id="pasteActions">
+    <button type="submit">Close</button>
+    <button type="button" id="pasteSend">Send to Apple II</button>
+  </form>
+</dialog>
+<div id="pasteHud" hidden>
+  <span id="pasteProgress" role="status"></span>
+  <button type="button" id="pasteStop">Stop paste</button>
+</div>
+
 <button id="buttonSettings" type="button" aria-label="Emulator controls" aria-expanded="false" aria-controls="controls" title="Emulator controls">
   <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m9 3 1-2h4l1 2 2 1 2 0 2 3-1 2v3l1 2-2 3h-2l-2 1-1 3h-4l-1-3-2-1H5l-2-3 1-2V9L3 7l2-3h2Z"/><circle cx="12" cy="11" r="3"/></svg>
 </button>
@@ -188,6 +205,7 @@
   <button type="button" class="button" id="buttonReset">reset</button>
 
   <button type="button" class="button" id="buttonInput" aria-pressed="false" title="Show or hide on-screen keyboard">key</button>
+  <button type="button" class="button" id="buttonPaste" title="Type pasted text into the emulator">Paste text</button>
   <button type="button" class="button" id="buttonJoystick" aria-pressed="false" title="Show or hide joystick controls">joy</button>
   <button type="button" class="button" id="buttonDiagnostics" aria-pressed="false" title="Show or hide display diagnostics">diag</button>
 
@@ -209,7 +227,7 @@
   </div>
   <canvas id="joyButtonsCanvas" aria-label="Fire 1 above, Fire 2 below" width="256" height="256"></canvas>
 </div>
-<script src="./controls-menu.js?v=20261108-startup-mount1"></script>
+<script src="./controls-menu.js?v=20261209-paste1"></script>
     <script src='https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.min.js'></script>
 
 <script>
@@ -231,7 +249,7 @@
   }, 1500);
 })();
 </script>
-<script src="./joystick.js?v=20261001-no-debug"></script><script type="module" src="./script.js?v=20261102-35boot1"></script>
+<script src="./joystick.js?v=20261001-no-debug"></script><script type="module" src="./script.js?v=20261209-paste1"></script>
 
   </body>
   

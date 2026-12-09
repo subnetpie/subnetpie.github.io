@@ -5,7 +5,7 @@ export function shiftedKey(key) {
 }
 
 // One input state for touch latches, physical modifiers, and key rollover.
-export function createKeyboardInput(keyboard, adb, joystick) {
+export function createKeyboardInput(keyboard, adb, joystick, beforePress) {
   const latched=new Set(), held=new Map(), listeners=new Set();
   let host={},sequence=0;
   const modifiers=()=>Object.fromEntries(['shift','control','option','command','capsLock']
@@ -24,6 +24,7 @@ export function createKeyboardInput(keyboard, adb, joystick) {
     return latest;
   }
   function press(id,value) {
+    beforePress?.();
     held.set(id,{value,sequence:held.get(id)?.sequence??++sequence});
     keyboard.pressAscii(value);publish();
   }

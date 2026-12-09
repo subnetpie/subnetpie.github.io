@@ -26,7 +26,7 @@ const assets={
   pause:'./pause_overlay.js?v=20261017-pause1',
   unifiedCss:'./unified_controls.css?v=20261102-toolbar-reboot1',
   driveCss:'./unified_drive_manager.css?v=20261007-drive-manager6',
-  unified:'./unified_controls.js?v=20261102-toolbar-reboot1',
+  unified:'./unified_controls.js?v=20261209-paste1',
   drive:'./unified_drive_manager.js?v=20261102-35boot1'
 };
 
