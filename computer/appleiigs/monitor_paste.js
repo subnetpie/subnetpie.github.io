@@ -16,7 +16,8 @@ export function parseMonitorHex(source) {
     }
     const go = /^([a-f0-9]{1,4})\s*G$/i.exec(line);
     if (go && recordCount && entry === null) { entry = parseInt(go[1], 16); skipped++; continue; }
-    const record = /^([a-f0-9]{1,4})\s*:\s*([a-f0-9]{2}(?:[ \t]+[a-f0-9]{2})*)$/i.exec(line);
+    // Also accept zero-padded addresses from hex dumps, e.g. 00006000:.
+    const record = /^(0{0,4}[a-f0-9]{1,4})\s*:\s*([a-f0-9]{2}(?:[ \t]+[a-f0-9]{2})*)$/i.exec(line);
     if (!record || entry !== null) throw Error(`Line ${i+1}: expected a Monitor hex record like 1050: A9 00 60. No bytes loaded.`);
     recordCount++;
     const offset = parseInt(record[1], 16), bytes = record[2].split(/[ \t]+/);

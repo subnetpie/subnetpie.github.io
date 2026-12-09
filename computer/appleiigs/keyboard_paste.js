@@ -1,4 +1,4 @@
-import {parseMonitorHex, writeMonitorHex, displayHexAddress} from "./monitor_paste.js?v=20261209-paste2";
+import {parseMonitorHex, writeMonitorHex, displayHexAddress} from "./monitor_paste.js?v=20261209-paste3";
 
 const MAX_CHARS = 65536;
 const RETURN_PAUSE_MS = 100;
@@ -147,25 +147,24 @@ export function attachKeyboardPaste({board, running, pause, resume, doc = docume
   }
   function showLoad(fresh = false) {
     if (!loaded) return;
-    const {plan, milliseconds} = loaded;
+    const plan = loaded;
     const segments = plan.ranges.map(({start,end})=>
       start===end ? displayHexAddress(start) : `${displayHexAddress(start)}–${displayHexAddress(end)}`).join(', ');
-    const entry = plan.entry === null ? 'No commands run.' : `Ignored ${plan.entry.toString(16).toUpperCase()}G; not run.`;
-    show(`Fast load complete: ${plan.records.size} bytes from ${plan.recordCount} records in ${milliseconds.toFixed(1)} ms · Main RAM: ${segments} · ${entry} ${running() ? 'Emulator running.' : 'Emulator paused.'}`,
+    const entry = plan.entry === null ? '' : ` · ${displayHexAddress(plan.entry).slice(1)}G not run`;
+    show(`Loaded ${plan.records.size.toLocaleString('en-US')} bytes · ${segments}${entry}${running() ? '' : ' · Paused'}`,
       {fresh, needsResume:!running()});
   }
   const queue = createKeyboardPaste({
     pending: () => adb ? adb.keyStrobe : !!(board.keyboard.key & 0x80),
     press: value => board.keyboard.pressAscii(value),
     release: () => board.keyboard.key_up(),
-    onStatus({state, phase, sent, accepted, returns, returnTotal, total, elapsed, endsWithReturn}) {
+    onStatus({state, accepted, total, endsWithReturn}) {
       typing = state === 'started' || state === 'progress';
       if (state === 'started') loaded = null;
-      const summary = `${accepted}/${total} characters accepted · ${returns}/${returnTotal} Returns accepted · ${(elapsed/1000).toFixed(1)} s active`;
       let status;
-      if (typing) status = `Typing: ${summary} · ${phase}.`;
-      else if (state === 'done') status = `Typing complete: ${summary}.${endsWithReturn ? '' : ' No Return sent after the last line.'}`;
-      else status = `Typing stopped: ${summary} · ${total-sent} unsent characters discarded.`;
+      if (typing) status = `${running() ? 'Typing' : 'Paused'}: ${accepted}/${total}`;
+      else if (state === 'done') status = `Typed ${total} characters${endsWithReturn ? '' : ' · No final Return'}`;
+      else status = `Paste stopped: ${accepted}/${total}`;
       show(status,{fresh:state==='started',active:typing,needsResume:typing && !running()});
     }
   });
@@ -201,9 +200,8 @@ export function attachKeyboardPaste({board, running, pause, resume, doc = docume
       const plan = parseMonitorHex(editor.value);
       queue.cancel();
       pause();
-      const begin = host.performance.now();
       writeMonitorHex(board,plan);
-      loaded = {plan,milliseconds:host.performance.now()-begin};
+      loaded = plan;
       showLoad(true);
       editor.value = '';
       dialog.close();
@@ -226,7 +224,7 @@ export function attachKeyboardPaste({board, running, pause, resume, doc = docume
       queue.cancel();
       if (loaded) {
         loaded = null;
-        show('Emulator reset. Reload the hex listing if you still need it.',{fresh:true});
+        show('Emulator reset',{fresh:true});
       }
     }
   };

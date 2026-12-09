@@ -12,7 +12,7 @@ let motherboard;
 let screenMouse;
 let keyboardInput;
 let keyboardPaste;
-import {attachKeyboardPaste,cancelPasteOnReset} from "./keyboard_paste.js?v=20261209-paste2";
+import {attachKeyboardPaste,cancelPasteOnReset} from "./keyboard_paste.js?v=20261209-paste3";
 import {createKeyboardInput,resetWithKeyboard} from "./keyboard_input.js?v=20261209-paste1";
 import {attachTouchKeyboard} from "./touch_keyboard.js?v=20261102-keyboard-reset1";
 import {attachHostKeyboard} from "./host_keyboard.js?v=20261102-keyboard-reset1";

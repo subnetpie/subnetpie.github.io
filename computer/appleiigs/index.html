@@ -181,11 +181,11 @@
 
 <dialog id="pasteDialog" aria-labelledby="pasteTitle">
   <h2 id="pasteTitle">Paste text into the Apple II</h2>
-  <p id="pasteHelp">Open the Monitor or Applesoft prompt first. Paste below. Send as keystrokes, or load Monitor hex directly into main RAM without running it.</p>
+  <p id="pasteHelp">Open the Monitor or Applesoft prompt first. Use Send to Apple II to type commands. For code or background dumps, use Load Monitor Hex instead of typing.</p>
   <textarea id="pasteInput" aria-label="Text to type into the Apple II" aria-describedby="pasteHelp"
     rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
   <label id="pasteReturnLabel"><input type="checkbox" id="pasteReturn"> Add Return after the last line</label>
-  <p id="pasteLoadHelp">Fast load pauses the machine and replaces bytes at $0200–$BFFF, including any DOS code in that range. It does not run a trailing G command.</p>
+  <p id="pasteLoadHelp">Fast load pauses the machine and replaces bytes at $0200–$BFFF, including any DOS code in that range. It accepts addresses like 6000: or 00006000: and does not run a trailing G command.</p>
   <div id="pasteError" role="alert"></div>
   <form method="dialog" id="pasteActions">
     <button type="submit">Close</button>
@@ -255,7 +255,7 @@
   }, 1500);
 })();
 </script>
-<script src="./joystick.js?v=20261001-no-debug"></script><script type="module" src="./script.js?v=20261209-paste2"></script>
+<script src="./joystick.js?v=20261001-no-debug"></script><script type="module" src="./script.js?v=20261209-paste3"></script>
 
   </body>
   
