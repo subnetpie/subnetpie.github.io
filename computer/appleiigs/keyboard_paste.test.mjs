@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createMachine} from './test-support/headless.mjs';
-import {createKeyboardPaste, prepareKeyboardPaste, cancelPasteOnReset} from './keyboard_paste.js';
+import {createKeyboardPaste, prepareKeyboardPaste, cancelPasteOnReset, createStatusScroller} from './keyboard_paste.js';
 import {createKeyboardInput} from './keyboard_input.js';
 
 test('normalizes Monitor line endings and tabs without changing case, quotes or final Return', () => {
@@ -26,8 +26,13 @@ test('does not overwrite the strobe, acknowledges each key, and waits after Retu
   ready = true; q.tick(16); for(let i=0;i<3;i++)q.tick(25);
   assert.deepEqual(keys, [65, 13]); assert.equal(released, 2);
   q.tick(25); assert.deepEqual(keys, [65, 13, 66]);
-  assert.equal(status.at(-1).state, 'started');
-  ready = true; q.tick(16); assert.deepEqual(status.at(-1), {state:'done',sent:3,total:3});
+  assert.equal(status.at(-1).phase, 'Giving the prompt time to process Return');
+  q.setPaused(true);
+  ready = true; q.tick(16); assert.equal(status.at(-1).phase, 'Emulator paused');
+  q.setPaused(false);
+  q.tick(16);
+  const {state,sent,accepted,returns,total} = status.at(-1);
+  assert.deepEqual({state,sent,accepted,returns,total},{state:'done',sent:3,accepted:3,returns:1,total:3});
   assert.equal(released, 3);
 });
 
@@ -45,7 +50,7 @@ test('manual keys and reset cancel unsent paste without swallowing the manual ke
   adb.clearKeyStrobe(); q.tick(16); assert.equal(adb.readKeyData(), 90);
   input.release('host:KeyZ');
   q.start('DEF'); q.tick(16); board.reset(true);
-  assert.deepEqual(status, ['started','cancelled','started','cancelled']);
+  assert.deepEqual(status.filter(s=>s!=='progress'), ['started','cancelled','started','cancelled']);
   assert.equal(adb.keyStrobe, false);
 });
 
@@ -70,4 +75,25 @@ test('ROM 03 accepts pasted Applesoft program and Monitor code through keyboard 
   assert.equal(states.at(-1),'done','Monitor consumed the whole listing');
   assert.deepEqual(Array.from({length:8},(_,i)=>memory.read(0x1000+i)),[1,0,4,0,9,13,54,51]);
   assert.equal(memory.read(0x1200),0x27,'Monitor ran the pasted code at $1050');
+});
+
+
+test('the status scroller moves overflow, pauses for a swipe and reaches the full end', () => {
+  let time = 100, callback, motion = {matches:false};
+  const events = new Map();
+  const view = {scrollLeft:0,scrollWidth:120,clientWidth:100,
+    addEventListener:(type,fn)=>events.set(type,fn)};
+  const host = {performance:{now:()=>time},matchMedia:()=>motion,
+    setInterval:fn=>{callback=fn;return 1;},clearInterval:()=>{callback=null;}};
+  const scroll = createStatusScroller(view,host,()=>true);
+  scroll.show(true);
+  callback(); assert.equal(view.scrollLeft,0);
+  time=1200; callback(); assert.equal(view.scrollLeft,2);
+  events.get('pointerdown')(); view.scrollLeft=11;
+  time=1500; callback(); assert.equal(view.scrollLeft,11);
+  time=4000; for(let i=0;i<5;i++)callback(); assert.equal(view.scrollLeft,20);
+  motion.matches=true; time=7000; callback(); assert.equal(view.scrollLeft,20);
+  motion.matches=false; callback(); assert.equal(view.scrollLeft,0);
+  view.scrollWidth=100; time=9000; callback(); assert.equal(view.scrollLeft,0);
+  scroll.hide(); assert.equal(callback,null);
 });

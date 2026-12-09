@@ -12,7 +12,7 @@ let motherboard;
 let screenMouse;
 let keyboardInput;
 let keyboardPaste;
-import {attachKeyboardPaste,cancelPasteOnReset} from "./keyboard_paste.js?v=20261209-paste1";
+import {attachKeyboardPaste,cancelPasteOnReset} from "./keyboard_paste.js?v=20261209-paste2";
 import {createKeyboardInput,resetWithKeyboard} from "./keyboard_input.js?v=20261209-paste1";
 import {attachTouchKeyboard} from "./touch_keyboard.js?v=20261102-keyboard-reset1";
 import {attachHostKeyboard} from "./host_keyboard.js?v=20261102-keyboard-reset1";
@@ -133,7 +133,7 @@ var joyPad = document.getElementById("joyPadCanvas");
 var joyPadCtx = joyPad.getContext("2d");
 var joyButtons = document.getElementById("joyButtonsCanvas");
 var joyButtonsCtx = joyButtons.getContext("2d");
-document.oncontextmenu = event => !!event.target?.closest?.("#pasteDialog");
+document.oncontextmenu = event => !!event.target?.closest?.("#pasteDialog, #pasteHud");
 
 import {decodeMedia, isZip, readZipEntries, mountMedia, ejectMedia} from './media.js?v=20261102-35boot1';
 
@@ -372,7 +372,7 @@ function init() {
     const status=document.getElementById('writeStatus'+drive);
     if(status&&disk.persistenceKey)status.textContent='Changes are being saved automatically in this browser.';
   });
-  keyboardPaste=attachKeyboardPaste({board:motherboard,running:()=>!!interval});
+  keyboardPaste=attachKeyboardPaste({board:motherboard,running:()=>!!interval,pause:stop,resume:run});
   cancelPasteOnReset(motherboard,keyboardPaste);
   keyboardInput=createKeyboardInput(motherboard.keyboard,motherboard.iigsEnabled?motherboard.memory.adb:null,joyValues,keyboardPaste.cancel);
   motherboard.floppy35Block?.setWriteListener((drive,disk,block)=>diskPersistenceWriter.write(drive,disk,block));
@@ -473,6 +473,7 @@ function stop() {
     window.cancelAnimationFrame(interval);
     interval = undefined;
   }
+  keyboardPaste?.machineState(false);
 }
 
 function run() {
@@ -482,6 +483,7 @@ function run() {
   // when AudioContext creation/resume occurs inside a direct user gesture.
   last_ms = performance.now();
   interval = window.requestAnimationFrame(on_interval);
+  keyboardPaste?.machineState(true);
 }
 
 // Safari/iOS only permits WebAudio to become audible from a user activation.

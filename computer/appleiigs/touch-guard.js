@@ -8,7 +8,7 @@
     // activation. In particular, preventing pointerdown/touchend on <select>
     // suppresses the iOS picker and can also prevent form buttons from firing.
     if(event.target instanceof Element && event.target.closest(
-      '#iigsMcpDialog, input, textarea, select, button, label, #pasteDialog, #buttonSettings, #controls, #buttonLoad, #archiveDialog, #mediaDialog, #iigsConfigurationDialog'
+      '#iigsMcpDialog, input, textarea, select, button, label, #pasteDialog, #pasteHud, #buttonSettings, #controls, #buttonLoad, #archiveDialog, #mediaDialog, #iigsConfigurationDialog'
     )) return;
     if(event.cancelable) event.preventDefault();
   };

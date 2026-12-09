@@ -5,9 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
     <title>Apple 2ios</title>
-    <script src="./touch-guard.js?v=20261209-paste1"></script>
+    <script src="./touch-guard.js?v=20261209-paste2"></script>
     <link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Rubik'>
-<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Russo+One&amp;display=swap'><link rel="stylesheet" href="./style.css?v=20261209-paste1">
+<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Russo+One&amp;display=swap'><link rel="stylesheet" href="./style.css?v=20261209-paste2">
 
   </head>
     
@@ -181,19 +181,25 @@
 
 <dialog id="pasteDialog" aria-labelledby="pasteTitle">
   <h2 id="pasteTitle">Paste text into the Apple II</h2>
-  <p id="pasteHelp">Open the Monitor or Applesoft prompt first. Paste or type below, then send it as keystrokes.</p>
+  <p id="pasteHelp">Open the Monitor or Applesoft prompt first. Paste below. Send as keystrokes, or load Monitor hex directly into main RAM without running it.</p>
   <textarea id="pasteInput" aria-label="Text to type into the Apple II" aria-describedby="pasteHelp"
     rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
   <label id="pasteReturnLabel"><input type="checkbox" id="pasteReturn"> Add Return after the last line</label>
+  <p id="pasteLoadHelp">Fast load pauses the machine and replaces bytes at $0200–$BFFF, including any DOS code in that range. It does not run a trailing G command.</p>
   <div id="pasteError" role="alert"></div>
   <form method="dialog" id="pasteActions">
     <button type="submit">Close</button>
     <button type="button" id="pasteSend">Send to Apple II</button>
+    <button type="button" id="pasteLoadHex" aria-describedby="pasteLoadHelp">Load Monitor Hex</button>
   </form>
 </dialog>
 <div id="pasteHud" hidden>
-  <span id="pasteProgress" role="status"></span>
+  <div id="pasteStatusViewport" tabindex="0" aria-label="Paste status, scroll to read more">
+    <span id="pasteProgress" role="status"></span>
+  </div>
+  <button type="button" id="pasteResume" hidden>Resume</button>
   <button type="button" id="pasteStop">Stop paste</button>
+  <button type="button" id="pasteDismiss" aria-label="Dismiss paste status">×</button>
 </div>
 
 <button id="buttonSettings" type="button" aria-label="Emulator controls" aria-expanded="false" aria-controls="controls" title="Emulator controls">
@@ -249,7 +255,7 @@
   }, 1500);
 })();
 </script>
-<script src="./joystick.js?v=20261001-no-debug"></script><script type="module" src="./script.js?v=20261209-paste1"></script>
+<script src="./joystick.js?v=20261001-no-debug"></script><script type="module" src="./script.js?v=20261209-paste2"></script>
 
   </body>
   
