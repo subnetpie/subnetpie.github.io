@@ -1006,6 +1006,16 @@ window.Nectaris = (() => {
         }
         if (!best || (range === 1 && bestValue <= 16)) { done.add(unit.id); if (!best) continue; dropped.add(target.id); continue; }
         if (mode === 1 && best[1]) { done.add(unit.id); continue; }      // mode 1: fire in place only
+        // state 3 (0xaa2c8): bring one free ally next to the target first (role 5) so the
+        // attack gets the adjacency support bonus; state 4 emits its select+move (cmd 0,3).
+        const adj = adjacent(map, target.cell).filter(c => c !== best[0] && !state.units.some(o => o.hp > 0 && o.cell === c));
+        for (const ally of units()) {
+          if (ally === unit || !ready(ally) || cargo(state, ally) || done.has(ally.id)) continue;
+          const opt = [...movements(map, state, ally)].find(([c, a]) => a?.kind !== "load" && adj.includes(c));
+          if (!opt) continue;
+          yield { type: "move", unitId: ally.id, cell: opt[0], path: opt[1].path };
+          move(map, state, ally, opt[0], opt[1]); done.add(ally.id); break;
+        }
         if (best[1]) {
           yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
           move(map, state, unit, best[0], best[1]);
