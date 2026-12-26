@@ -3264,14 +3264,22 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
   const UI = window.NEO_NATIVE_UI;
   const BASE = "https://subnetpie.github.io/neo-nectaris/assets/";
   const art = {};
-  for (const name of ["story-frame", "story-art", "font21", "buttons"]) {
+  for (const name of ["story-frame", "story-art", "font21", "buttons", "static"]) {
     art[name] = new Image();
     art[name].src = BASE + "native-" + name + ".png";
   }
   const loaded = Promise.all(Object.values(art).map(image => image.decode().catch(() => {})));
   // Scene windows inside RP18part1 (240x120 picture slot of the RP21 frame).
-  const SCENES = { intro: [0, 125], normal: [0, 125], missionWin: [0, 125], mars: [0, 5], victory: [0, 5], defeat: [0, 125] };
-  const BLAST = [[485, 175, 85, 60], [485, 237, 85, 58], [485, 297, 85, 60]];
+  // RP18 part 3 rect table (x, y, w, h), 16-bit x/y columns.
+  const R18 = {scene: [0, 131, 240, 116], fortress: [480, 0, 130, 55], beamA: [0, 363, 73, 32], beamB: [73, 363, 73, 32],
+    fire: [[324, 0, 38, 46], [400, 0, 38, 39], [438, 0, 35, 38]], blast: [[480, 171, 87, 72], [480, 243, 87, 72], [480, 315, 85, 71]],
+    spark: [[234, 363, 5, 6], [234, 369, 5, 6], [234, 375, 5, 6]], ember: [610, 21, 20, 19],
+    command: [0, 247, 240, 116], mountains: [240, 168, 240, 116], army: [240, 284, 240, 116], mars: [0, 0, 240, 131]};
+  // Intro picture timeline measured from the iOS capture (one 3.6 s cycle).
+  const CYCLE = [
+    [0, 450, "fire", 196, 6], [500, 950, "beamA", 4, 34], [950, 1400, "beamB", 150, 20],
+    [1450, 2400, "blast", 54, 2], [2450, 2900, "spark", 196, 50], [2950, 3400, "ember", 182, 36]];
+  const SCENES = { intro: "scene", normal: "scene", missionWin: "scene", defeat: "scene", mars: "mountains", victory: "army" };
   const TEXT = { x: 256, y: 67, width: 200, line: 18, lines: 8 };
 
   const layer = document.createElement("div");
@@ -3314,6 +3322,30 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
     }
     return pen;
   }
+  const piece = (rect, x, y) => { const [sx, sy, w, h] = rect; g.drawImage(art["story-art"], sx, sy, w, h, 10 + x, 90 + y, w, h); };
+  function picture(scene, time, page, sincePage) {
+    g.save();
+    g.beginPath(); g.rect(10, 90, 240, 116); g.clip();
+    g.fillStyle = "#000"; g.fillRect(10, 90, 240, 116);
+    piece(R18[scene], 0, 0);
+    if (scene === "scene") {
+      piece(R18.fortress, 110, 61);
+      const t = time % 3600;
+      for (const [from, to, name, x, y] of CYCLE) {
+        if (t < from || t >= to) continue;
+        const frames = Array.isArray(R18[name][0]) ? R18[name] : [R18[name]];
+        const frame = frames[Math.min(frames.length - 1, Math.floor((t - from) / ((to - from) / frames.length)))];
+        const slide = name.startsWith("beam") ? Math.round((t - from) / (to - from) * 60) : 0;
+        piece(frame, x + slide, y - (name === "beamA" ? slide / 3 : 0));
+      }
+    }
+    // Page change: RP18 part 2 static frames for ~240 ms, as on iOS.
+    if (page > 0 && sincePage < 240 && art.static?.naturalWidth) {
+      const k = Math.floor(sincePage / 40) % 6;
+      g.drawImage(art.static, (k % 2) * 240, Math.floor(k / 2) * 116, 240, 116, 10, 90, 240, 116);
+    }
+    g.restore();
+  }
   function button(column, row, x, y) {
     g.drawImage(art.buttons, column * 56, row * 56, 56, 56, x, y, 56, 56);
   }
@@ -3324,11 +3356,11 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
     await loaded;
     const words = pages.flat().join(" ").split(/\s+/).filter(Boolean);
     const screens = wrap(words);
-    const scene = SCENES[kind] || SCENES.intro;
+    const scene = SCENES[kind] || "scene";
     layer.hidden = false;
     let screen = 0, shown = 0, done = false, raf = 0, waitUntil = 0;
     const started = performance.now();
-    let typedAt = started;
+    let typedAt = started, pageAt = started;
     return new Promise(resolve => {
       function finish() {
         if (done) return;
@@ -3342,7 +3374,7 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
       function total() { return screens[screen].join("\n").length; }
       function advancePage() {
         if (shown < total()) { shown = total(); return; }
-        if (screen < screens.length - 1) { screen++; shown = 0; typedAt = performance.now(); }
+        if (screen < screens.length - 1) { screen++; shown = 0; typedAt = pageAt = performance.now(); }
       }
       function key(event) {
         if (event.key === "Escape") finish();
@@ -3360,17 +3392,12 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
         if (shown < total() && now - typedAt >= 50) { shown++; typedAt = now; }
         if (shown >= total() && screen < screens.length - 1) {
           if (!waitUntil) waitUntil = now + 1500;
-          else if (now >= waitUntil) { waitUntil = 0; screen++; shown = 0; typedAt = now; }
+          else if (now >= waitUntil) { waitUntil = 0; screen++; shown = 0; typedAt = pageAt = now; }
         }
         g.fillStyle = "#000";
         g.fillRect(0, 0, 480, 320);
         g.drawImage(art["story-frame"], 0, 0, 480, 320, 0, 0, 480, 320);
-        g.drawImage(art["story-art"], scene[0], scene[1], 240, 120, 8, 88, 240, 120);
-        const cycle = Math.max(0, now - started) % 2600;
-        if (cycle < 540) {
-          const [bx, by, bw, bh] = BLAST[Math.floor(cycle / 180)];
-          g.drawImage(art["story-art"], bx, by, bw, bh, 100, 92, bw, bh);
-        }
+        picture(scene, Math.max(0, now - started), screen, now - pageAt);
         let left = shown, y = TEXT.y, pen = TEXT.x, cy = TEXT.y;
         for (const line of screens[screen]) {
           const part = line.slice(0, Math.max(0, left));
