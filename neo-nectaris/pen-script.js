@@ -3400,6 +3400,8 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
   const newGame = document.getElementById("native-mission");
   newGame?.addEventListener("click", event => {
     event.stopImmediatePropagation();
+    // iOS New Game always opens with the campaign intro.
+    try { localStorage.removeItem("neo-nectaris-web-v1-intro"); } catch {}
     const picker = document.getElementById("mission");
     picker.value = "0";
     picker.dispatchEvent(new Event("change"));
