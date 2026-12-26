@@ -965,30 +965,61 @@ window.Nectaris = (() => {
     const ownHQ = () => state.facilities.find(f => f.id < 2 && f.team === team);
     const ready = unit => !done.has(unit.id) && active(unit) && unit.cell !== null && !state.result;
 
-    // cpuTaskAttack(mode): pick the highest-value enemy (>= mode minimum), then walk
-    // every ready unit to the best spot toward it and fire.
+    // calc_combat_value (0xa9380): (damage dealt << 7) / damage received, or the raw
+    // damage when nothing comes back.
+    function combatValue(unit, cell, target) {
+      const { loss, counter } = combat(map, state, { ...unit, cell }, target, () => 0.5);
+      return counter ? Math.trunc((loss << 7) / counter) : loss;
+    }
+    // cpuTaskAttack (0xa9b40), sub-states decoded:
+    //  0 target = highest this[0x80] value >= ATTACK_MIN_VALUE[mode] (tie: lower record byte +8)
+    //  1 attacker = strongest attack stat among free units that can reach the target;
+    //    direct fire needs calc_combat_value > 16, else the target is dropped
+    //  2 spot = ring cells around the target within range, free, in reach; best combat
+    //    value with danger - value/2 <= ATTACK_DANGER[mode] (0 = no limit)
+    //  3/4 move to the spot (cmd 0) and attack (cmd 4); next attacker
     function* taskAttack(mode) {
-      const targets = enemies().map(target => [target, nativeTargetValue(map, state, threat, target, team)])
-        .filter(([, value]) => value >= ATTACK_MIN_VALUE[mode]).sort((a, b) => b[1] - a[1]);
-      if (!targets.length) return;
-      for (const unit of units()) {
-        if (!ready(unit) || cargo(state, unit) && ATTACK_KIND[mode] !== 3) continue;
-        if (!unit.ground && !unit.air) continue;
-        const inPlace = nativeShot(map, state, unit);
-        if (mode === 1 && !inPlace) continue;           // mode 1: fire without moving
-        if (!inPlace) {
-          const goal = targets.find(([t]) => (isAir(t) ? unit.air : unit.ground) > 0)?.[0];
-          if (!goal) continue;
-          if (mode === 0 && !attacks(map, state, { ...unit, cell: goal.cell }).length &&
-              distance(map, unit.cell, goal.cell) > unit.mobility + Math.max(unit.groundRange, unit.airRange)) continue;
-          yield* moveTo(unit, goal.cell, ATTACK_DANGER[mode]);
+      const dropped = new Set();
+      for (let guard = 0; guard < 64 && !state.result; guard++) {
+        const targets = enemies().filter(t => !dropped.has(t.id))
+          .map(t => [t, nativeTargetValue(map, state, threat, t, team)])
+          .filter(([, v]) => v >= ATTACK_MIN_VALUE[mode])
+          .sort((a, b) => b[1] - a[1] || a[0].armor - b[0].armor);
+        if (!targets.length) return;
+        const [target, value] = targets[0];
+        const attackers = units().filter(u => ready(u) && (isAir(target) ? u.air : u.ground) > 0 &&
+          !(mode !== 1 && cargo(state, u)) && threat[target.cell]?.has(u.id))
+          .sort((a, b) => (isAir(target) ? b.air - a.air : b.ground - a.ground) || a.id - b.id);
+        const unit = attackers[0];
+        if (!unit) { dropped.add(target.id); continue; }
+        const range = isAir(target) ? unit.airRange : unit.groundRange;
+        const options = [[unit.cell, null], ...movements(map, state, unit)].filter(([c, a]) =>
+          a?.kind !== "load" && distance(map, c, target.cell) >= 1 && distance(map, c, target.cell) <= range &&
+          (range > 1 ? c === unit.cell : true));
+        let best = null, bestValue = -1;
+        for (const [cell, action] of options) {
+          const v = combatValue(unit, cell, target);
+          if (unit.type === 0x19 && v <= 0x63) continue;
+          const danger = nativeDanger(map, state, threat, unit, cell) - (value >> 1);
+          if (ATTACK_DANGER[mode] && danger > ATTACK_DANGER[mode]) continue;
+          if (v > bestValue) { best = [cell, action]; bestValue = v; }
         }
-        yield* fire(unit);
+        if (!best || (range === 1 && bestValue <= 16)) { done.add(unit.id); if (!best) continue; dropped.add(target.id); continue; }
+        if (mode === 1 && best[1]) { done.add(unit.id); continue; }      // mode 1: fire in place only
+        if (best[1]) {
+          yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
+          move(map, state, unit, best[0], best[1]);
+        }
+        if (attacks(map, state, unit).includes(target)) {
+          yield { type: "target", unitId: unit.id, cell: target.cell };
+          const scene = battleScene(map, state, unit, target);
+          const result = attack(map, state, unit, target);
+          if (result) { battles++; yield { type: "battle", scene: { ...scene, result } }; }
+        }
         done.add(unit.id);
         refreshThreat();
       }
-    }
-    // cpuTaskOccupy (0xa70d4), switch states decoded exactly:
+    }    // cpuTaskOccupy (0xa70d4), switch states decoded exactly:
     //  0 scan units assigned to a facility (initAIMap: nearest capture unit per facility)
     //  1 setup: facility already ours -> drop; transport -> state 5
     //  2 turns = path cost / mobility; 1..3 turns or urgent -> state 5, else state 3
