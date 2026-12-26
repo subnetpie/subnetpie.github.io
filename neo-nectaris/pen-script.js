@@ -673,7 +673,7 @@ window.Nectaris = (() => {
     return value;
   }
 
-  function* aiAct(map, state) {
+  function* aiActReconstructed(map, state) {
     let battles = 0;
     const enemyUnits = () => state.units.filter(other => active(other) && other.team === 0 && other.cell !== null);
     const unitOrder = unit => Math.max(unit.groundRange, unit.airRange) > 1 ? 0 :
@@ -817,6 +817,263 @@ window.Nectaris = (() => {
           }
         }
       }
+    }
+    return battles;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Native CPU AI structure (Cpu_ai, iOS 1.2.2). See neo-port/ai-notes.md.
+  // Exact: task ladder order (getNewStrategy switch 0x9fa58), attack-mode tables
+  // (_VM_clinit), threat map (initAIMap), danger value (calcDangerValue), best-spot
+  // rule (findBestSpot/tryHere), outer-task / inner-unit iteration (doNextUnit).
+  // Reconstructed: per-task unit eligibility hidden in collapsed switch bodies.
+  // ---------------------------------------------------------------------------
+  const ATTACK_MIN_VALUE = [1, 1, 0, 0];     // DAT_0016ca9c
+  const ATTACK_KIND = [0, 3, 0, 0];          // DAT_0016cabc
+  const ATTACK_DANGER = [0, 0, 0x10, 200];   // DAT_0016cacc -> this+0x120
+
+  // initAIMap: per cell, the set of units that can reach it or hit it next turn.
+  function nativeThreatMap(map, state) {
+    const threat = Array.from({ length: map.width * map.height }, () => new Set());
+    for (const unit of state.units) {
+      if (!active(unit) || unit.cell === null) continue;
+      const fresh = { ...unit, moved: false, attacked: false, shots: 0 };
+      const reach = [unit.cell, ...movements(map, state, fresh).keys()];
+      for (const cell of reach) threat[cell].add(unit.id);
+      const range = Math.max(unit.groundRange, unit.airRange);
+      const origins = range > 1 ? [unit.cell] : reach;
+      for (const origin of origins) {
+        for (let cell = 0; cell < threat.length; cell++) {
+          const d = distance(map, origin, cell);
+          if (d >= 1 && d <= range) threat[cell].add(unit.id);
+        }
+      }
+    }
+    return threat;
+  }
+
+  // calcDangerValue(x, y, unit): enemy attack*hp >> 4 for units threatening the cell
+  // (>> 5 for non-direct units), divided by terrain defence / 10 when defence >= 10.
+  function nativeDanger(map, state, threat, unit, cell) {
+    let danger = 0;
+    for (const enemy of state.units) {
+      if (!active(enemy) || enemy.team === unit.team || enemy.cell === null) continue;
+      const power = isAir(unit) ? enemy.air : enemy.ground;
+      if (!power) continue;
+      const direct = Math.max(enemy.groundRange, enemy.airRange) === 1;
+      if (!direct) danger += (power * enemy.hp) >> 5;
+      else if (threat[cell].has(enemy.id)) danger += (power * enemy.hp) >> 4;
+    }
+    const defence = isAir(unit) ? 0 : DEFENSE[terrainKind(map, cell)] || 0;
+    if (defence > 9) danger = Math.trunc(danger / Math.trunc(defence / 10));
+    return danger;
+  }
+
+  // initAIMap target value (this[0x80]): +0x40 per attacker able to hit it, +1 per
+  // other attacker in reach, +100 when it stands on a facility, +0x20 for HQ raiders.
+  function nativeTargetValue(map, state, threat, target, team) {
+    let value = 0;
+    for (const unit of state.units) {
+      if (!active(unit) || unit.team !== team || unit.cell === null) continue;
+      if (!threat[target.cell].has(unit.id)) continue;
+      value += attacks(map, state, { ...unit, moved: false, attacked: false }).includes(target) ? 0x40 : 1;
+    }
+    const factory = facilityAt(state, target.cell);
+    if (factory) value += 100;
+    if (factory && factory.team === team && factory.id < 2) value += 0x20;
+    return value;
+  }
+
+  // findBestSpot: among reachable cells accepted by tryHere (danger <= limit when a
+  // limit applies), take the one nearest the goal; ties keep the lower danger.
+  function nativeBestSpot(map, state, threat, unit, goal, limit) {
+    const options = [[unit.cell, null], ...movements(map, state, unit)];
+    let best = null, bestDistance = 1000, bestDanger = Infinity;
+    for (const [cell, action] of options) {
+      if (action?.kind === "load") continue;
+      const danger = nativeDanger(map, state, threat, unit, cell);
+      if (limit && danger > limit && cell !== unit.cell) continue;
+      const d = distance(map, cell, goal);
+      if (d < bestDistance || (d === bestDistance && danger < bestDanger)) {
+        best = [cell, action]; bestDistance = d; bestDanger = danger;
+      }
+    }
+    return best && best[1] ? best : null;
+  }
+
+  function nativeShot(map, state, unit) {
+    const shots = attacks(map, state, unit);
+    let best = null, bestValue = -Infinity;
+    for (const target of shots) {
+      const { loss, counter } = combat(map, state, unit, target, () => 0.5);
+      const value = loss * 2 - counter + (loss >= target.hp ? 4 : 0);
+      if (value > bestValue) { best = target; bestValue = value; }
+    }
+    return best;
+  }
+
+  function* aiAct(map, state) {
+    let battles = 0;
+    const team = 1;
+    const done = new Set();
+    const units = () => state.units.filter(unit => active(unit) && unit.team === team)
+      .sort((a, b) => a.id - b.id);
+    const enemies = () => state.units.filter(unit => active(unit) && unit.team !== team && unit.cell !== null);
+    let threat = nativeThreatMap(map, state);
+    const refreshThreat = () => { threat = nativeThreatMap(map, state); };
+
+    function* moveTo(unit, goal, limit) {
+      const best = nativeBestSpot(map, state, threat, unit, goal, limit);
+      if (!best) return false;
+      const [cell, action] = best;
+      yield { type: "move", unitId: unit.id, cell, path: action.path };
+      move(map, state, unit, cell, action);
+      return true;
+    }
+    function* fire(unit) {
+      for (let attempt = 0; attempt < 2 && active(unit) && unit.cell !== null && !state.result; attempt++) {
+        const target = nativeShot(map, state, unit);
+        if (!target) break;
+        yield { type: "target", unitId: unit.id, cell: target.cell };
+        const scene = battleScene(map, state, unit, target);
+        const result = attack(map, state, unit, target);
+        if (!result) break;
+        battles++;
+        yield { type: "battle", scene: { ...scene, result } };
+      }
+    }
+    function* unload(unit) {
+      const carried = cargo(state, unit);
+      if (!carried || !active(unit) || unit.cell === null) return;
+      const cells = deployment(map, state, carried, unit.cell, unit);
+      if (!cells.length) return;
+      const goal = nearestFacility(carried) ?? nearestEnemy(carried)?.cell;
+      if (goal === undefined) return;
+      cells.sort((a, b) => distance(map, a, goal) - distance(map, b, goal));
+      if (distance(map, cells[0], goal) <= carried.mobility) {
+        yield { type: "deploy", unitId: carried.id, origin: unit.cell, cell: cells[0] };
+        deploy(state, carried, cells[0]);
+      }
+    }
+    const nearestEnemy = unit => enemies().sort((a, b) =>
+      distance(map, unit.cell, a.cell) - distance(map, unit.cell, b.cell))[0];
+    const nearestFacility = unit => {
+      const list = state.facilities.filter(f => f.team !== team && !at(state, f.cell))
+        .sort((a, b) => distance(map, unit.cell, a.cell) - distance(map, unit.cell, b.cell));
+      return list[0]?.cell;
+    };
+    const ownHQ = () => state.facilities.find(f => f.id < 2 && f.team === team);
+    const ready = unit => !done.has(unit.id) && active(unit) && unit.cell !== null && !state.result;
+
+    // cpuTaskAttack(mode): pick the highest-value enemy (>= mode minimum), then walk
+    // every ready unit to the best spot toward it and fire.
+    function* taskAttack(mode) {
+      const targets = enemies().map(target => [target, nativeTargetValue(map, state, threat, target, team)])
+        .filter(([, value]) => value >= ATTACK_MIN_VALUE[mode]).sort((a, b) => b[1] - a[1]);
+      if (!targets.length) return;
+      for (const unit of units()) {
+        if (!ready(unit) || cargo(state, unit) && ATTACK_KIND[mode] !== 3) continue;
+        if (!unit.ground && !unit.air) continue;
+        const inPlace = nativeShot(map, state, unit);
+        if (mode === 1 && !inPlace) continue;           // mode 1: fire without moving
+        if (!inPlace) {
+          const goal = targets.find(([t]) => (isAir(t) ? unit.air : unit.ground) > 0)?.[0];
+          if (!goal) continue;
+          if (mode === 0 && !attacks(map, state, { ...unit, cell: goal.cell }).length &&
+              distance(map, unit.cell, goal.cell) > unit.mobility + Math.max(unit.groundRange, unit.airRange)) continue;
+          yield* moveTo(unit, goal.cell, ATTACK_DANGER[mode]);
+        }
+        yield* fire(unit);
+        done.add(unit.id);
+        refreshThreat();
+      }
+    }
+    // cpuTaskOccupy: capture-capable units head for the nearest free enemy/neutral facility.
+    function* taskOccupy(reach) {
+      for (const unit of units()) {
+        if (!ready(unit) || !CAPTURE.has(unit.type)) continue;
+        const goal = nearestFacility(unit);
+        if (goal === undefined || distance(map, unit.cell, goal) > reach) continue;
+        yield* moveTo(unit, goal, 0);
+        yield* fire(unit);
+        done.add(unit.id);
+      }
+    }
+    // cpuRepair(10): damaged units (hp below 10/16 of 8) return to an owned factory.
+    function* taskRepair() {
+      for (const unit of units()) {
+        if (!ready(unit) || unit.type >= 29 || unit.hp * 16 >= unit.max * 10) continue;
+        const factories = state.facilities.filter(f => f.team === team && f.id >= 2)
+          .sort((a, b) => distance(map, unit.cell, a.cell) - distance(map, unit.cell, b.cell));
+        if (!factories.length) continue;
+        yield* moveTo(unit, factories[0].cell, 0);
+        done.add(unit.id);
+      }
+    }
+    // cpuTaskProtectBase / cpuGoToBase: when an enemy can reach the HQ, nearby units close in.
+    function* taskProtectBase(strict) {
+      const hq = ownHQ();
+      if (!hq) return;
+      const raiders = enemies().filter(e => threat[hq.cell].has(e.id));
+      if (!raiders.length) return;
+      for (const unit of units()) {
+        if (!ready(unit)) continue;
+        if (distance(map, unit.cell, hq.cell) > unit.mobility * (strict ? 1 : 2)) continue;
+        yield* moveTo(unit, raiders[0].cell, 0);
+        yield* fire(unit);
+        done.add(unit.id);
+      }
+    }
+    // cpuTakeOutFactory: deploy produced units next to their factory.
+    function* taskTakeOutFactory() {
+      for (const unit of units()) {
+        if (unit.factory === null || !active(unit) || state.result) continue;
+        const factory = state.facilities.find(entry => entry.id === unit.factory);
+        if (!factory) continue;
+        const cells = deployment(map, state, unit, factory.cell);
+        const enemy = nearestEnemy({ ...unit, cell: factory.cell });
+        if (enemy) cells.sort((a, b) => distance(map, a, enemy.cell) - distance(map, b, enemy.cell));
+        if (!cells.length) continue;
+        yield { type: "deploy", unitId: unit.id, origin: factory.cell, cell: cells[0] };
+        deploy(state, unit, cells[0]);
+      }
+    }
+    // cpuSpecialUnits: transports carry infantry toward facilities, then unload.
+    function* taskSpecial() {
+      for (const unit of units()) {
+        if (!ready(unit) || !cargo(state, unit)) continue;
+        const goal = nearestFacility(cargo(state, unit)) ?? nearestEnemy(unit)?.cell;
+        if (goal !== undefined) yield* moveTo(unit, goal, 0x10);
+        yield* unload(unit);
+        done.add(unit.id);
+      }
+    }
+    // cpuAdvance / cpuProtectUnit: remaining units move toward the nearest enemy
+    // (protect: stay adjacent to the most valuable ally).
+    function* taskAdvance() {
+      for (const unit of units()) {
+        if (!ready(unit)) continue;
+        const enemy = nearestEnemy(unit);
+        if (!enemy) continue;
+        yield* moveTo(unit, enemy.cell, 200);
+        yield* fire(unit);
+        done.add(unit.id);
+      }
+    }
+
+    // getNewStrategy ladder (0x9fa58). Default = cpuTaskProtectBase(0).
+    yield* taskTakeOutFactory();
+    refreshThreat();
+    const ladder = [
+      () => taskOccupy(Infinity), () => taskAttack(1), () => taskAttack(0), () => taskRepair(),
+      () => taskProtectBase(false), () => taskAttack(2), () => taskAttack(0), () => taskOccupy(4),
+      () => taskSpecial(), () => taskRepair(), () => taskProtectBase(true), () => taskProtectBase(false),
+      () => taskAttack(3), () => taskAdvance(), () => taskAdvance(), () => taskProtectBase(true),
+      () => taskOccupy(Infinity), () => taskTakeOutFactory(), () => taskSpecial(), () => taskAdvance()
+    ];
+    for (const task of ladder) {
+      if (state.result) break;
+      yield* task();
     }
     return battles;
   }
