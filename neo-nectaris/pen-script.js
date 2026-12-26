@@ -1081,21 +1081,30 @@ window.Nectaris = (() => {
         done.add(unit.id);
       }
     }
-    // cpuTaskProtectBase / cpuGoToBase: when an enemy can reach the HQ, nearby units close in.
-    function* taskProtectBase(strict) {
+    // cpuTaskProtectBase (0xa0e2a), decoded:
+    //  0 run only while the HQ is threatened (this+0x1a4); HQ cell occupied -> clear, done;
+    //    else best = 20 turns, state 1
+    //  1 free units with no role and hp > 0 (transports carrying cargo skipped):
+    //    turns = path cost / mobility (rounded up); a 1-turn unit is taken at once,
+    //    otherwise the fewest-turn unit (< 20); goal = findBestSpot toward the HQ
+    //  2 select + move (cmd 0, 3); ending on the HQ sets role 3 (guard); unit marked used
+    function* taskProtectBase() {
       const hq = ownHQ();
       if (!hq) return;
-      const raiders = enemies().filter(e => threat[hq.cell].has(e.id));
-      if (!raiders.length) return;
+      if (!enemies().some(e => threat[hq.cell].has(e.id))) return;
+      if (state.units.some(o => o.hp > 0 && o.cell === hq.cell)) return;
+      let pick = null, best = 20;
       for (const unit of units()) {
-        if (!ready(unit)) continue;
-        if (distance(map, unit.cell, hq.cell) > unit.mobility * (strict ? 1 : 2)) continue;
-        yield* moveTo(unit, raiders[0].cell, 0);
-        yield* fire(unit);
-        done.add(unit.id);
+        if (!ready(unit) || unit.hp <= 0 || cargo(state, unit)) continue;
+        const turns = Math.ceil(distance(map, unit.cell, hq.cell) / Math.max(1, unit.mobility));
+        if (turns <= 0 || turns >= best) continue;
+        pick = unit; best = turns;
+        if (turns === 1) break;
       }
-    }
-    // cpuTakeOutFactory: deploy produced units next to their factory.
+      if (!pick) return;
+      yield* moveTo(pick, hq.cell, 0);
+      done.add(pick.id);
+    }    // cpuTakeOutFactory: deploy produced units next to their factory.
     function* taskTakeOutFactory() {
       for (const unit of units()) {
         if (unit.factory === null || !active(unit) || state.result) continue;
