@@ -287,7 +287,16 @@ window.Nectaris = (() => {
       terrain: [terrainKind(map, attacker.cell), terrainKind(map, defender.cell)],
       zone: sectors(defender, cell => participants.some(other => other.team === attacker.team &&
         distance(map, cell, other.cell) <= 1) ? 'Z' : ''),
-      support: {attacker: supporting(attacker, defender), defender: supporting(defender, attacker)}
+      support: {attacker: supporting(attacker, defender), defender: supporting(defender, attacker)},
+      // Native support totals (BattleMap.performInstantBattle): adjacent allies of each side
+      // around the opponent, summed per body and halved, as shown in drawStat.
+      bonus: [attacker, defender].map((fighter, side) => {
+        const opponent = side ? attacker : defender;
+        const allies = direct ? participants.filter(other => other.team === fighter.team && other.id !== fighter.id &&
+          distance(map, other.cell, opponent.cell) === 1) : [];
+        const per = value => Math.trunc(allies.reduce((sum, other) => sum + value(other) * other.hp, 0) / (fighter.hp * 2));
+        return {attack: per(other => isAir(opponent) ? other.air : other.ground), defense: per(other => other.armor)};
+      })
     };
   }
 
@@ -885,7 +894,7 @@ window.NeoAudio = (() => {
 // battle-motion.js
 "use strict";
 window.NeoBattleMotion = (() => {
-  const duration = 14400;
+  const duration = 12500; // measured from the iOS capture (fade-in to fade-out)
   const clamp = value => Math.max(0, Math.min(1, value));
   const sectorCenters = [[37,12], [59,24], [59,50], [37,63], [15,50], [15,24]];
 
@@ -907,7 +916,8 @@ window.NeoBattleMotion = (() => {
 
   function position(side, slot, time, flying) {
     const column = Math.floor(slot / 4), row = slot % 4;
-    const entrance = clamp((time - 5300 - row*65) / 1200);
+    // The defender is already in place; only the attacker slides in from the left.
+    const entrance = side ? 1 : clamp((time - 5900 - row*65) / 1300);
     const x = 65 + column * 50 - (1 - entrance) * 150;
     return [side ? 480 - x : x, 87 + row*40 + column*16 + (flying ? Math.sin(time/140+slot)*2 : 0)];
   }
@@ -915,12 +925,12 @@ window.NeoBattleMotion = (() => {
   function draw(ctx, images, entry, time) {
     const units = [entry.attacker, entry.defender];
     const damage = [entry.result.counter, entry.result.loss];
-    const casualtyProgress = clamp((time-9680)/1450);
+    const casualtyProgress = clamp((time-10000)/500);
     const counts = units.map((u,side) => u.hp - Math.round(damage[side]*casualtyProgress));
-    if (time < 5300) {
-      if (time < 2500) diagram(ctx, images['battle-tiles'], 240, entry.zone);
+    if (time < 5750) {
+      if (time < 3000) diagram(ctx, images['battle-tiles'], 240, time < 500 ? null : entry.zone);
       else {
-        const offset = 100 * clamp((time-2500)/480);
+        const offset = 100 * clamp((time-3000)/250);
         diagram(ctx, images['battle-tiles'], 240-offset, entry.support?.attacker);
         diagram(ctx, images['battle-tiles'], 240+offset, entry.support?.defender);
       }
@@ -950,7 +960,7 @@ window.NeoBattleMotion = (() => {
         const [sx,sy] = position(side,slot,time,false);
         const [tx,ty] = position(1-side,slot%Math.max(1,units[1-side].hp),time,false);
         for (let volley=0; volley<2; volley++) {
-          const fire = 8000 + (slot%4)*180 + Math.floor(slot/4)*94 + side*90 + volley*940;
+          const fire = 9000 + (slot%4)*180 + Math.floor(slot/4)*94 + side*90 + volley*940;
           const p = (time-fire)/800;
           if (p < 0 || p > 1.42) continue;
           if (p <= 1) {
@@ -1045,8 +1055,14 @@ window.NeoPresentation = (() => {
     write((model + " " + data.names[unit.type]).trim().toUpperCase(), 4, 275);
     // Native drawStat: per-body value (terrain cover, rank bonus) times surviving bodies.
     const rankBonus = data.rules.rankMultipliers[Math.min(8, unit.rank || 0)];
-    write("Attack", 6, 293); write(canFire ? Math.trunc(power*rankBonus/100)*hp : 0, 85, 293, "#fff", 10, "center");
-    write("Defense", 6, 310); write(Math.trunc(Math.trunc(unit.armor*(100+cover)/100)*rankBonus/100)*hp, 85, 310, "#fff", 10, "center");
+    const bonus = drawStats.entry?.bonus?.[side] || {attack: 0, defense: 0};
+    const stage = drawStats.time ?? 1e9;
+    // Native order: base value, then base+bonus, then the merged total.
+    const staged = (base, extra) => !extra || stage < 3000 ? base : stage < 4500 ? base + "+" + extra : base + extra;
+    const attackBase = canFire ? Math.trunc(power*rankBonus/100)*hp : 0;
+    const attackExtra = canFire ? Math.trunc(Math.min(100, power + bonus.attack)*rankBonus/100)*hp - attackBase : 0;
+    write("Attack", 6, 293); write(staged(attackBase, attackExtra), 85, 293, "#fff", 10, "center");
+    write("Defense", 6, 310); write(staged(Math.trunc(unit.armor*rankBonus/100)*hp, Math.trunc(Math.trunc((unit.armor + bonus.defense)*(100+cover)/100)*rankBonus/100)*hp - Math.trunc(unit.armor*rankBonus/100)*hp), 85, 310, "#fff", 10, "center");
     const tiles = images["battle-tiles"];
     const icon = terrainIcons[terrain];
     if (tiles.naturalWidth) {
@@ -1089,6 +1105,7 @@ window.NeoPresentation = (() => {
         });
         const counts = window.NeoBattleMotion.draw(ctx, images, entry, elapsed);
         if (frame.naturalWidth) ctx.drawImage(frame,0,0);
+        drawStats.entry = entry; drawStats.time = elapsed;
         units.forEach((u,i) => drawStats(u,units[1-i],i,counts[i],terrains[i],i===0 || entry.canCounter));
         if (elapsed < duration) {
           raf = requestAnimationFrame(now => render(Math.min(duration, now-started)));
@@ -3131,4 +3148,40 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
     picker.dispatchEvent(new Event("change"));
     document.getElementById("start").click();
   }, true);
+})();
+
+// Native title intro: art fades in, the three buttons pop in ~1.75 s later, then each
+// label types out with a block cursor over a flickering binary line (iOS capture, 7-11 s).
+(() => {
+  const page = document.querySelector(".title-menu-page");
+  if (!page) return;
+  const style = document.createElement("style");
+  style.textContent = ".native-title-intro .title-art{animation:native-fade .75s both}" +
+    ".native-title-intro .title-menu-page .title-control{animation:native-pop .2s 2.5s both}" +
+    "@keyframes native-fade{from{opacity:0}}@keyframes native-pop{from{opacity:0;transform:scale(.6)}}" +
+    ".native-cursor{display:inline-block;width:.6em;height:.85em;margin-left:.1em;background:currentColor;vertical-align:-.05em;animation:native-blink .6s steps(1) infinite}" +
+    "@keyframes native-blink{50%{opacity:0}}" +
+    ".native-bits{display:block;font:6px/1 monospace;letter-spacing:.5px;opacity:.85;white-space:nowrap}";
+  document.head.append(style);
+  document.body.classList.add("native-title-intro");
+  const labels = [...page.querySelectorAll(".title-control span")].filter(span => getComputedStyle(span).display !== "none");
+  const bits = n => Array.from({length: n}, () => Math.random() < .5 ? "0" : "1").join("");
+  labels.forEach(span => {
+    const word = span.textContent.trim();
+    const delay = span.closest("#title-options") ? 3250 : 3000;
+    span.textContent = "";
+    setTimeout(() => {
+      const textNode = document.createTextNode("");
+      const cursor = Object.assign(document.createElement("i"), {className: "native-cursor"});
+      const line = Object.assign(document.createElement("b"), {className: "native-bits"});
+      span.append(textNode, cursor, line);
+      let shown = 0;
+      const type = setInterval(() => {
+        textNode.data = word.slice(0, ++shown);
+        if (shown >= word.length) clearInterval(type);
+      }, 45);
+      setInterval(() => { line.textContent = bits(14); }, 90);
+    }, delay);
+  });
+  setTimeout(() => document.body.classList.remove("native-title-intro"), 4000);
 })();
