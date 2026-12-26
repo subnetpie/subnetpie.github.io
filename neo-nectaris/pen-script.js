@@ -1043,8 +1043,10 @@ window.NeoPresentation = (() => {
     const cover = window.Nectaris.isAir(unit) ? 0 : (data.rules.terrainDefense[terrain] || 0);
     const model = data.models?.[unit.type] || "";
     write((model + " " + data.names[unit.type]).trim().toUpperCase(), 4, 275);
-    write("Attack", 6, 293); write(canFire ? power*hp : 0, 85, 293, "#fff", 10, "center");
-    write("Defense", 6, 310); write(Math.trunc(unit.armor*hp*(100+cover)/100), 85, 310, "#fff", 10, "center");
+    // Native drawStat: per-body value (terrain cover, rank bonus) times surviving bodies.
+    const rankBonus = data.rules.rankMultipliers[Math.min(8, unit.rank || 0)];
+    write("Attack", 6, 293); write(canFire ? Math.trunc(power*rankBonus/100)*hp : 0, 85, 293, "#fff", 10, "center");
+    write("Defense", 6, 310); write(Math.trunc(Math.trunc(unit.armor*(100+cover)/100)*rankBonus/100)*hp, 85, 310, "#fff", 10, "center");
     const tiles = images["battle-tiles"];
     const icon = terrainIcons[terrain];
     if (tiles.naturalWidth) {
@@ -1056,7 +1058,12 @@ window.NeoPresentation = (() => {
       write(hp, 214, 278, "#fcff9b", 19, "center");
     }
     write(cover+"%", 164, 310, "#fff", 9, "center");
-    write("EXP " + unit.rank, 188, 295, "#fff", 9);
+    write("EXP", 188, 295, "#fff", 9);
+    const hud = drawStats.hud || (drawStats.hud = Object.assign(new Image(), {src: "https://subnetpie.github.io/neo-nectaris/assets/native-hud.png"}));
+    const star = window.NEO_NATIVE_UI?.hud?.[15];
+    for (let i = 0; i < Math.min(8, unit.rank || 0); i++) {
+      if (star && hud.naturalWidth) ctx.drawImage(hud, star[0], star[1], star[2], star[3], x(212 + Math.floor(i/2)*7) - (side ? star[2] : 0), 286 + (i%2)*7, star[2], star[3]);
+    }
   }
 
   async function battle(entry) {
