@@ -988,13 +988,43 @@ window.Nectaris = (() => {
         refreshThreat();
       }
     }
-    // cpuTaskOccupy: capture-capable units head for the nearest free enemy/neutral facility.
-    function* taskOccupy(reach) {
+    // cpuTaskOccupy (0xa70d4), switch states decoded exactly:
+    //  0 scan units assigned to a facility (initAIMap: nearest capture unit per facility)
+    //  1 setup: facility already ours -> drop; transport -> state 5
+    //  2 turns = path cost / mobility; 1..3 turns or urgent -> state 5, else state 3
+    //  3 hopInTaxi (board a free transport) / callTaxi; no taxi -> urgent, state 2
+    //  5 direct: findBestSpot toward the facility, capture (op 3), transports unload (op 6)
+    const assignments = new Map();
+    function assignFacilities() {
+      assignments.clear();
+      const taken = new Set();
+      for (const facility of state.facilities.filter(f => f.team !== team)) {
+        let best = null, bestTurns = 1000;
+        for (const unit of units()) {
+          if (!CAPTURE.has(unit.type) || unit.cell === null || taken.has(unit.id)) continue;
+          const turns = Math.ceil(distance(map, unit.cell, facility.cell) / Math.max(1, unit.mobility));
+          if (turns < bestTurns) { best = unit; bestTurns = turns; }
+        }
+        if (best) { taken.add(best.id); assignments.set(best.id, { facility, turns: bestTurns }); }
+      }
+    }
+    function* taskOccupy(urgentAll) {
+      assignFacilities();
       for (const unit of units()) {
-        if (!ready(unit) || !CAPTURE.has(unit.type)) continue;
-        const goal = nearestFacility(unit);
-        if (goal === undefined || distance(map, unit.cell, goal) > reach) continue;
-        yield* moveTo(unit, goal, 0);
+        const job = assignments.get(unit.id);
+        if (!job || !ready(unit) || job.facility.team === team) continue;
+        let urgent = urgentAll;
+        if (job.turns > 3 && !urgent) {
+          const board = [...movements(map, state, unit)].find(([, action]) => action.kind === "load");
+          if (board) {                                    // state 3: hopInTaxi
+            yield { type: "move", unitId: unit.id, cell: board[0], path: board[1].path };
+            move(map, state, unit, board[0], board[1]);
+            done.add(unit.id);
+            continue;
+          }
+          urgent = true;                                  // no taxi: flag 0x400
+        }
+        yield* moveTo(unit, job.facility.cell, 0);       // state 5
         yield* fire(unit);
         done.add(unit.id);
       }
@@ -1061,15 +1091,44 @@ window.Nectaris = (() => {
       }
     }
 
-    // getNewStrategy ladder (0x9fa58). Default = cpuTaskProtectBase(0).
+    // cpuGetOffEnemyBase: a non-capturing unit parked on an enemy facility steps off it.
+    function* taskGetOffEnemyBase() {
+      for (const unit of units()) {
+        const f = ready(unit) && facilityAt(state, unit.cell);
+        if (!f || f.team === team || CAPTURE.has(unit.type)) continue;
+        const best = [...movements(map, state, unit)].filter(([c, a]) => a.kind !== "load" && !facilityAt(state, c))
+          .sort((p, q) => nativeDanger(map, state, threat, unit, p[0]) - nativeDanger(map, state, threat, unit, q[0]))[0];
+        if (!best) continue;
+        yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
+        move(map, state, unit, best[0], best[1]);
+        yield* fire(unit);
+        done.add(unit.id);
+      }
+    }
+    // cpuProtectUnit: stay next to the most valuable threatened ally (support bonus).
+    function* taskProtectUnit() {
+      const allies = units().filter(u => u.cell !== null && threat[u.cell] &&
+        enemies().some(e => threat[u.cell].has(e.id))).sort((p, q) => q.max * q.armor - p.max * p.armor);
+      if (!allies.length) return;
+      for (const unit of units()) {
+        if (!ready(unit) || unit.id === allies[0].id || distance(map, unit.cell, allies[0].cell) > unit.mobility + 1) continue;
+        yield* moveTo(unit, allies[0].cell, 0x10);
+        yield* fire(unit);
+        done.add(unit.id);
+      }
+    }
+
+    // getNewStrategy ladder (0x9fa58).
     yield* taskTakeOutFactory();
     refreshThreat();
+    // Ladder with the corrected ___switch32 layout [N, case0..caseN-1, default].
     const ladder = [
-      () => taskOccupy(Infinity), () => taskAttack(1), () => taskAttack(0), () => taskRepair(),
-      () => taskProtectBase(false), () => taskAttack(2), () => taskAttack(0), () => taskOccupy(4),
-      () => taskSpecial(), () => taskRepair(), () => taskProtectBase(true), () => taskProtectBase(false),
-      () => taskAttack(3), () => taskAdvance(), () => taskAdvance(), () => taskProtectBase(true),
-      () => taskOccupy(Infinity), () => taskTakeOutFactory(), () => taskSpecial(), () => taskAdvance()
+      () => taskProtectBase(false), () => taskOccupy(false), () => taskAttack(1), () => taskAttack(0),
+      () => taskRepair(), () => taskProtectBase(false), () => taskAttack(2), () => taskAttack(0),
+      () => taskGetOffEnemyBase(), () => taskSpecial(), () => taskRepair(), () => taskProtectUnit(),
+      () => taskProtectUnit(), () => taskAttack(3), () => taskAdvance(), () => taskAdvance(),
+      () => taskProtectBase(true), () => taskOccupy(true), () => taskTakeOutFactory(), () => taskSpecial(),
+      () => taskAdvance()
     ];
     for (const task of ladder) {
       if (state.result) break;
