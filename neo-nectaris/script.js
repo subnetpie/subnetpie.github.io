@@ -161,8 +161,28 @@ window.Nectaris = (() => {
         (isAir(target) ? unit.airRange : unit.groundRange) <= 1));
   }
 
+  // java.util.Random from libDecaf (setSeed 0xedc80, next 0xedd2c), seeded by
+  // currentTimeMillis in NeoCanvas.Init. NeoCanvas.GetRandom (0x81daa) keeps
+  // the low 16 bits of nextInt().
+  const NativeRandom = (() => {
+    const MULT = 0x5DEECE66Dn, MASK = (1n << 48n) - 1n;
+    let seed = 0n;
+    function setSeed(value) { seed = (BigInt(value) ^ MULT) & MASK; }
+    function next(bits) {
+      seed = (seed * MULT + 0xBn) & MASK;
+      return Number(BigInt.asIntN(32, seed >> BigInt(48 - bits)));
+    }
+    const nextInt = () => next(32);
+    const getRandom = () => nextInt() & 0xffff;
+    const save = () => seed.toString(16);
+    const load = value => { seed = BigInt("0x" + value) & MASK; };
+    setSeed(Date.now());
+    return { setSeed, next, nextInt, getRandom, save, load };
+  })();
+
   function battleRandom(random) {
-    const roll = Math.max(0, Math.min(99, Math.floor(random() * 100)));
+    // BattleMap.getBattleRand: GetRandom() % 100.
+    const roll = random ? Math.max(0, Math.min(99, Math.floor(random() * 100))) : NativeRandom.getRandom() % 100;
     if (roll >= 20 && roll < 25) return 15;
     if (roll >= 60 && roll < 65) return 20;
     if (roll >= 80 && roll < 83) return 2;
@@ -173,7 +193,7 @@ window.Nectaris = (() => {
   // Transcribed from BattleMap.performInstantBattle, getBattleRand and calcNewExp.
   // This uses instant-combat resolution; native animated battles and bio growth
   // still need further reconstruction. Both sides fire at their starting strength.
-  function combat(map, state, unit, target, random = Math.random) {
+  function combat(map, state, unit, target, random = null) {
     const power = weapon(map, state, unit, target);
     if (!power) return { loss: 0, counter: 0 };
     const indirect = (isAir(target) ? unit.airRange : unit.groundRange) > 1;
@@ -215,7 +235,7 @@ window.Nectaris = (() => {
     return power ? combat(map, state, unit, target, random).loss : 0;
   }
 
-  function attack(map, state, unit, target, random = Math.random) {
+  function attack(map, state, unit, target, random = null) {
     if (!attacks(map, state, unit).includes(target)) return null;
     const result = combat(map, state, unit, target, random);
     if (Array.isArray(state.battleLog)) state.battleLog.push({attacker: {...unit}, defender: {...target}, result: {...result}});
@@ -597,7 +617,7 @@ window.Nectaris = (() => {
   }
 
   return { create, restore, distance, adjacent, active, at, facilityAt, cargo, stock, terrainName,
-    isAir, canMove, remaining, movements, attacks, combat, battleRandom, attack, move, readyToDeploy, deployment, deploy, cpuTurn };
+    isAir, canMove, remaining, movements, attacks, combat, battleRandom, NativeRandom, attack, move, readyToDeploy, deployment, deploy, cpuTurn };
 })();
 
 "use strict";
