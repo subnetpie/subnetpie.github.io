@@ -328,6 +328,7 @@ window.Nectaris = (() => {
     if (surrounded) response = Math.trunc(response / 2);
     response = Math.trunc(Math.min(100, response) * (100 - Math.min(100, unit.armor + cover(unit))) / 100);
     response = Math.trunc(response * RANK[Math.max(0, Math.min(8, target.rank) - 1)] / 100) * target.hp;
+    const rawHit = hit, rawResponse = response;
     hit = Math.trunc(hit * battleRandom(random) / 10);
     response = Math.trunc(response * battleRandom(random) / 10);
     const casualties = (hp, value) => {
@@ -336,7 +337,7 @@ window.Nectaris = (() => {
       if (survivors < 0 || survivors > 8) survivors = 0;
       return Math.min(hp, bodies - survivors);
     };
-    return { loss: casualties(target.hp, hit), counter: casualties(unit.hp, response) };
+    return { loss: casualties(target.hp, hit), counter: casualties(unit.hp, response), rawHit, rawResponse };
   }
 
   function damage(map, state, unit, target, power, random) {
@@ -968,8 +969,10 @@ window.Nectaris = (() => {
     // calc_combat_value (0xa9380): (damage dealt << 7) / damage received, or the raw
     // damage when nothing comes back.
     function combatValue(unit, cell, target) {
-      const { loss, counter } = combat(map, state, { ...unit, cell }, target, () => 0.5);
-      return counter ? Math.trunc((loss << 7) / counter) : loss;
+      // performInstantBattle(.., 1) leaves BattleMap+0x4c as damage values (no battle
+      // rand, no casualty conversion); the score compares those, not units lost.
+      const { rawHit, rawResponse } = combat(map, state, { ...unit, cell }, target);
+      return rawResponse ? Math.trunc((rawHit << 7) / rawResponse) : rawHit;
     }
     // cpuTaskAttack (0xa9b40), sub-states decoded:
     //  0 target = highest this[0x80] value >= ATTACK_MIN_VALUE[mode] (tie: lower record byte +8)
@@ -1026,7 +1029,8 @@ window.Nectaris = (() => {
           const result = attack(map, state, unit, target);
           if (result) { battles++; yield { type: "battle", scene: { ...scene, result } }; }
         }
-        done.add(unit.id);
+        if (!active(unit) || unit.cell === null || !attacks(map, state, unit).length) done.add(unit.id);
+        else tried.delete(unit.id);
         refreshThreat();
       }
     }    // cpuTaskOccupy (0xa70d4), switch states decoded exactly:
