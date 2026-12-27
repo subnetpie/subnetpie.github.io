@@ -3513,7 +3513,8 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
     if (!unit && !busy) sprite(S.quit, 2, 3);
     if (own && !busy) sprite(S.abort, 428, 3); else sprite(S.endTurn, 428, 3, busy || state.result ? 0.55 : 1);
     text(1, "UNITS", 50, 7);
-    text(6, state.units.filter(u => rules.active(u) && u.cell !== null).length, 92, 8, "right");
+    // drawHudUnitInfo: strength byte (record +5) of the shown unit
+    if (unit) text(6, unit.hp, 92, 8, "right");
     text(1, "EXP", 52, 31);
     if (unit) {
       const name = (MODELS[unit.type] ? MODELS[unit.type] + " " : "") + String(names[unit.type] || "").toUpperCase();
@@ -3589,12 +3590,26 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
     const nx = (event.clientX - rect.left - x) / s, ny = (event.clientY - rect.top - y) / s;
     return ny >= 0 && nx >= 0 && nx <= 480 ? { nx, ny } : null;
   }
-  for (const type of ["pointerdown", "pointermove", "pointerup", "click"]) {
+  // Only a tap that starts on the HUD and does not drag presses a HUD button; pans that
+  // begin on the map pass through to the map handlers even when released over the HUD.
+  const hudPress = new Map();
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "click"]) {
     canvas.addEventListener(type, event => {
+      const press = hudPress.get(event.pointerId);
+      if (type === "pointercancel") { hudPress.delete(event.pointerId); return; }
       const hit = hudHit(event);
-      if (!hit || game.hidden) return;
+      if (type === "pointerdown") {
+        if (!hit || game.hidden) return;
+        hudPress.set(event.pointerId, { x: event.clientX, y: event.clientY, moved: false });
+      } else if (type === "click") {
+        if (!hit || game.hidden) return;
+      } else {
+        if (!press) return;
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 7) press.moved = true;
+        if (type === "pointerup") hudPress.delete(event.pointerId);
+      }
       event.stopImmediatePropagation();
-      if (type !== "pointerup") return;
+      if (type !== "pointerup" || !hit || game.hidden || press.moved) return;
       const unit = hudUnit();
       if (hit.nx < 48 && !unit && !busy) get("pause").click();
       else if (hit.nx > 421) {
