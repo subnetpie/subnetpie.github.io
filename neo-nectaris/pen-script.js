@@ -1210,7 +1210,7 @@ window.Nectaris = (() => {
     //  0 by type: Teknic (0x19) -> 1, Gauntlet (0x1a) -> 2, Pelican (0x17) with danger > 5 -> 6
     //  1 Teknic: >= 2 damaged (hp <= 4) allies adjacent -> stay (mark used); else the
     //    lowest-danger free cell next to a damaged ally it can move to -> 3 (cmd 0, 3)
-    //  2 Gauntlet: move + fire (cmd 0, 3, 4) or fire in place (cmd 0, 1)
+    //  2 Gauntlet: spot next to our infantry, enemy at range 2 (see below)
     //  6 Pelican: withdraw to the lowest-danger reachable cell
     function* taskSpecial(mode) {
       const free = c => !state.units.some(o => o.hp > 0 && o.cell === c);
@@ -1240,10 +1240,48 @@ window.Nectaris = (() => {
           move(map, state, unit, best[0], best[1]);
           done.add(unit.id);
         } else if (unit.type === 0x1a) {
-          const enemy = nearestEnemy(unit);
-          if (!enemy) continue;
-          yield* moveTo(unit, enemy.cell, 200);
-          yield* fire(unit);
+          // state 2 (0xa5972), decoded: walk the reachable-cell list in search order (own
+          // cell first, later cells must be empty). For a spot with one of our infantry
+          // adjacent (Game1 vt+0x44 isInfantry; ring = spot+dir4, then dirs 0..5), walk the
+          // radius-2 ring (spot+2*dir4, two steps per dir 0..5) and keep the enemy with the
+          // highest this+0x54 byte (> best, best starts -1; enemies hold 0, so the first
+          // one met wins). Target found: cmd 0,3 (move) + 4 (attack), or cmd 0,1 when the
+          // spot is the unit's own cell. No target: move to the last infantry-adjacent spot.
+          const step = (c, d) => { const [q, r] = hex(map, c); const x = q + HEX_DIRECTIONS[d][0];
+            const y = r + HEX_DIRECTIONS[d][1] + Math.floor(x / 2);
+            return isBoardXY(map, x, y, nativeBoard(state)) ? x + map.width * y : null; };
+          const walk = (c, d, n) => { for (let k = 0; k < n && c !== null; k++) c = step(c, d); return c; };
+          const unitAt = c => c === null ? null : state.units.find(o => active(o) && o.cell === c);
+          const reach = [[unit.cell, null], ...[...movements(map, state, unit)].filter(([, a]) => a.kind !== "load")];
+          let spot = null, target = null, best = -1, fallback = null;
+          reach.forEach(([c, a], i) => {
+            if (i > 0 && !free(c)) return;
+            let pos = walk(c, 4, 1);
+            for (let d = 0; d < 6; d++) {
+              pos = pos === null ? null : step(pos, d);
+              const ally = unitAt(pos);
+              if (!ally || ally.team !== team || !INFANTRY.has(ally.type)) continue;
+              let ring = walk(c, 4, 2);
+              for (let e = 0; e < 6; e++) for (let k = 0; k < 2; k++) {
+                ring = ring === null ? null : step(ring, e);
+                const foe = unitAt(ring);
+                if (foe && foe.team !== team && 0 > best) { best = 0; spot = [c, a]; target = foe; }
+              }
+              fallback = [c, a];
+            }
+          });
+          const goal = target ? spot : fallback;
+          if (!goal) continue;
+          if (goal[1]) {
+            yield { type: "move", unitId: unit.id, cell: goal[0], path: goal[1].path };
+            move(map, state, unit, goal[0], goal[1]);
+          }
+          if (target && attacks(map, state, unit).includes(target)) {
+            yield { type: "target", unitId: unit.id, cell: target.cell };
+            const scene = battleScene(map, state, unit, target);
+            const result = attack(map, state, unit, target);
+            if (result) { battles++; yield { type: "battle", scene: { ...scene, result } }; }
+          }
           done.add(unit.id);
         } else if (unit.type === 0x17 && nativeDanger(map, state, threat, unit, unit.cell) > 5) {
           const opts = [...movements(map, state, unit)].filter(([c, a]) => a.kind !== "load" && free(c))
