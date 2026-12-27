@@ -1179,32 +1179,47 @@ window.Nectaris = (() => {
     }
 
     // cpuGetOffEnemyBase: a non-capturing unit parked on an enemy facility steps off it.
+    // cpuGetOffEnemyBase (0xa97b8), decoded: 0 the unit standing on the enemy HQ, if it is
+    // ours and not yet used; 1 map search, first free cell in search order; 2 select +
+    // move (cmd 0, 3), mark used.
     function* taskGetOffEnemyBase() {
+      const hq = state.facilities.find(f => f.id < 2 && f.team !== team && f.team !== null && f.team !== undefined)
+        ?? state.facilities.find(f => f.id < 2 && f.team !== team);
+      if (!hq) return;
+      const unit = units().find(u => u.cell === hq.cell);
+      if (!unit || !ready(unit)) return;
+      const best = [...movements(map, state, unit)].filter(([c, a]) => a.kind !== "load" && c !== hq.cell &&
+        !state.units.some(o => o.hp > 0 && o.cell === c))
+        .sort((p, q) => distance(map, unit.cell, p[0]) - distance(map, unit.cell, q[0]))[0];
+      if (!best) return;
+      yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
+      move(map, state, unit, best[0], best[1]);
+      done.add(unit.id);
+    }    // cpuProtectUnit(mode) (0xa7a50), state 0 decoded:
+    //  mode 0: protectee = a role-1 unit (assigned capture unit) whose calcDangerValue > 20,
+    //          lowest priority nibble first (index order on ties)
+    //  mode 1: protectee = last unit with record flags (byte 1 & 0x0a) == 0x0a in any danger
+    //          (approximated here as long-range units)
+    //  later states (escort): free units close in next to the protectee (support bonus).
+    function* taskProtectUnit(mode) {
+      let ward = null;
+      if (mode === 0) {
+        assignFacilities();
+        ward = units().find(u => assignments.has(u.id) && u.cell !== null &&
+          nativeDanger(map, state, threat, u, u.cell) > 20) ?? null;
+      } else {
+        for (const u of units()) if (u.cell !== null && Math.max(u.groundRange || 0, u.airRange || 0) > 1 &&
+          nativeDanger(map, state, threat, u, u.cell) > 0) ward = u;
+      }
+      if (!ward) return;
       for (const unit of units()) {
-        const f = ready(unit) && facilityAt(state, unit.cell);
-        if (!f || f.team === team || CAPTURE.has(unit.type)) continue;
-        const best = [...movements(map, state, unit)].filter(([c, a]) => a.kind !== "load" && !facilityAt(state, c))
-          .sort((p, q) => nativeDanger(map, state, threat, unit, p[0]) - nativeDanger(map, state, threat, unit, q[0]))[0];
-        if (!best) continue;
-        yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
-        move(map, state, unit, best[0], best[1]);
+        if (!ready(unit) || unit.id === ward.id || assignments.has(unit.id) ||
+            distance(map, unit.cell, ward.cell) > unit.mobility + 1) continue;
+        yield* moveTo(unit, ward.cell, 0x10);
         yield* fire(unit);
         done.add(unit.id);
       }
     }
-    // cpuProtectUnit: stay next to the most valuable threatened ally (support bonus).
-    function* taskProtectUnit() {
-      const allies = units().filter(u => u.cell !== null && threat[u.cell] &&
-        enemies().some(e => threat[u.cell].has(e.id))).sort((p, q) => q.max * q.armor - p.max * p.armor);
-      if (!allies.length) return;
-      for (const unit of units()) {
-        if (!ready(unit) || unit.id === allies[0].id || distance(map, unit.cell, allies[0].cell) > unit.mobility + 1) continue;
-        yield* moveTo(unit, allies[0].cell, 0x10);
-        yield* fire(unit);
-        done.add(unit.id);
-      }
-    }
-
     // getNewStrategy ladder (0x9fa58).
     yield* taskTakeOutFactory();
     refreshThreat();
@@ -1212,8 +1227,8 @@ window.Nectaris = (() => {
     const ladder = [
       () => taskProtectBase(false), () => taskOccupy(false), () => taskAttack(1), () => taskAttack(0),
       () => taskRepair(), () => taskGoToBase(), () => taskAttack(2), () => taskAttack(0),
-      () => taskGetOffEnemyBase(), () => taskSpecial(), () => taskRepair(), () => taskProtectUnit(),
-      () => taskProtectUnit(), () => taskAttack(3), () => taskAdvance(), () => taskAdvance(),
+      () => taskGetOffEnemyBase(), () => taskSpecial(), () => taskRepair(), () => taskProtectUnit(0),
+      () => taskProtectUnit(1), () => taskAttack(3), () => taskAdvance(), () => taskAdvance(),
       () => taskProtectBase(true), () => taskOccupy(true), () => taskTakeOutFactory(), () => taskSpecial(),
       () => taskAdvance()
     ];
