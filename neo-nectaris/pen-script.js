@@ -979,7 +979,7 @@ window.Nectaris = (() => {
     //    value with danger - value/2 <= ATTACK_DANGER[mode] (0 = no limit)
     //  3/4 move to the spot (cmd 0) and attack (cmd 4); next attacker
     function* taskAttack(mode) {
-      const dropped = new Set();
+      const dropped = new Set(), tried = new Set();   // per-task: rejected units stay free
       for (let guard = 0; guard < 64 && !state.result; guard++) {
         const targets = enemies().filter(t => !dropped.has(t.id))
           .map(t => [t, nativeTargetValue(map, state, threat, t, team)])
@@ -987,7 +987,7 @@ window.Nectaris = (() => {
           .sort((a, b) => b[1] - a[1] || a[0].armor - b[0].armor);
         if (!targets.length) return;
         const [target, value] = targets[0];
-        const attackers = units().filter(u => ready(u) && (isAir(target) ? u.air : u.ground) > 0 &&
+        const attackers = units().filter(u => ready(u) && !tried.has(u.id) && (isAir(target) ? u.air : u.ground) > 0 &&
           !(mode !== 1 && cargo(state, u)) && threat[target.cell]?.has(u.id))
           .sort((a, b) => (isAir(target) ? b.air - a.air : b.ground - a.ground) || a.id - b.id);
         const unit = attackers[0];
@@ -1004,8 +1004,8 @@ window.Nectaris = (() => {
           if (ATTACK_DANGER[mode] && danger > ATTACK_DANGER[mode]) continue;
           if (v > bestValue) { best = [cell, action]; bestValue = v; }
         }
-        if (!best || (range === 1 && bestValue <= 16)) { done.add(unit.id); if (!best) continue; dropped.add(target.id); continue; }
-        if (mode === 1 && best[1]) { done.add(unit.id); continue; }      // mode 1: fire in place only
+        if (!best || (range === 1 && bestValue <= 16)) { tried.add(unit.id); if (!best) continue; dropped.add(target.id); continue; }
+        if (mode === 1 && best[1]) { tried.add(unit.id); continue; }      // mode 1: fire in place only
         // state 3 (0xaa2c8): bring one free ally next to the target first (role 5) so the
         // attack gets the adjacency support bonus; state 4 emits its select+move (cmd 0,3).
         const adj = adjacent(map, target.cell).filter(c => c !== best[0] && !state.units.some(o => o.hp > 0 && o.cell === c));
