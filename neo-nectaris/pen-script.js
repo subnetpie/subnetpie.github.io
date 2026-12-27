@@ -1156,7 +1156,49 @@ window.Nectaris = (() => {
       }
     }
     // cpuSpecialUnits: transports carry infantry toward facilities, then unload.
-    function* taskSpecial() {
+    // cpuSpecialUnits(mode) (0xa5400), decoded:
+    //  0 by type: Teknic (0x19) -> 1, Gauntlet (0x1a) -> 2, Pelican (0x17) with danger > 5 -> 6
+    //  1 Teknic: >= 2 damaged (hp <= 4) allies adjacent -> stay (mark used); else the
+    //    lowest-danger free cell next to a damaged ally it can move to -> 3 (cmd 0, 3)
+    //  2 Gauntlet: move + fire (cmd 0, 3, 4) or fire in place (cmd 0, 1)
+    //  6 Pelican: withdraw to the lowest-danger reachable cell
+    function* taskSpecial(mode) {
+      const free = c => !state.units.some(o => o.hp > 0 && o.cell === c);
+      for (const unit of units()) {
+        if (!ready(unit) || unit.cell === null) continue;
+        if (unit.type === 0x19) {
+          const hurt = units().filter(o => o !== unit && o.cell !== null && o.hp <= 4);
+          if (hurt.filter(o => distance(map, o.cell, unit.cell) === 1).length >= 2) { done.add(unit.id); continue; }
+          const reach = movements(map, state, unit);
+          let best = null, bestDanger = Infinity;
+          for (const o of hurt) for (const c of adjacent(map, o.cell)) {
+            const a = reach.get(c);
+            if (!a || a.kind === "load" || !free(c)) continue;
+            const d = nativeDanger(map, state, threat, unit, c);
+            if (d <= bestDanger) { bestDanger = d; best = [c, a]; }
+          }
+          if (!best) continue;
+          yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
+          move(map, state, unit, best[0], best[1]);
+          done.add(unit.id);
+        } else if (unit.type === 0x1a) {
+          const enemy = nearestEnemy(unit);
+          if (!enemy) continue;
+          yield* moveTo(unit, enemy.cell, 200);
+          yield* fire(unit);
+          done.add(unit.id);
+        } else if (unit.type === 0x17 && nativeDanger(map, state, threat, unit, unit.cell) > 5) {
+          const opts = [...movements(map, state, unit)].filter(([c, a]) => a.kind !== "load" && free(c))
+            .sort((p, q) => nativeDanger(map, state, threat, unit, p[0]) - nativeDanger(map, state, threat, unit, q[0]));
+          if (!opts.length) continue;
+          yield { type: "move", unitId: unit.id, cell: opts[0][0], path: opts[0][1].path };
+          move(map, state, unit, opts[0][0], opts[0][1]);
+          done.add(unit.id);
+        }
+      }
+      yield* taskCarriers();
+    }
+    function* taskCarriers() {
       for (const unit of units()) {
         if (!ready(unit) || !cargo(state, unit)) continue;
         const goal = nearestFacility(cargo(state, unit)) ?? nearestEnemy(unit)?.cell;
@@ -1291,9 +1333,9 @@ window.Nectaris = (() => {
     const ladder = [
       () => taskProtectBase(false), () => taskOccupy(false), () => taskAttack(1), () => taskAttack(0),
       () => taskRepair(), () => taskGoToBase(), () => taskAttack(2), () => taskAttack(0),
-      () => taskGetOffEnemyBase(), () => taskSpecial(), () => taskRepair(), () => taskProtectUnit(0),
+      () => taskGetOffEnemyBase(), () => taskSpecial(0), () => taskRepair(), () => taskProtectUnit(0),
       () => taskProtectUnit(1), () => taskAttack(3), () => taskAdvance(), () => taskDecoy(),
-      () => taskProtectBase(true), () => taskOccupy(true), () => taskTakeOutFactory(), () => taskSpecial(),
+      () => taskProtectBase(true), () => taskOccupy(true), () => taskTakeOutFactory(), () => taskSpecial(1),
       () => taskAdvance()
     ];
     for (const task of ladder) {
