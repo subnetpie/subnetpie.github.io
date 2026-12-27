@@ -1071,17 +1071,40 @@ window.Nectaris = (() => {
       }
     }
     // cpuRepair(10): damaged units (hp below 10/16 of 8) return to an owned factory.
+    // cpuRepair (0x9e188), decoded:
+    //  0 first free unit, not hidden, no role, hp < 5 and mobility > 0
+    //  1 own facility slots 2..8 reachable (map bit 3): turns = cost / mobility; best turns
+    //    with tryHere danger <= 11. 1 turn -> state 2. Otherwise a free cell next to an own
+    //    supply unit (type 0x19) reachable in 1 turn -> state 2; otherwise walk toward the
+    //    best facility (state 3 findBestSpot -> state 2)
+    //  2 select + move (cmd 0, 3), mark used, next unit
     function* taskRepair() {
       for (const unit of units()) {
-        if (!ready(unit) || unit.type >= 29 || unit.hp * 16 >= unit.max * 10) continue;
-        const factories = state.facilities.filter(f => f.team === team && f.id >= 2)
-          .sort((a, b) => distance(map, unit.cell, a.cell) - distance(map, unit.cell, b.cell));
-        if (!factories.length) continue;
-        yield* moveTo(unit, factories[0].cell, 0);
+        if (!ready(unit) || cargo(state, unit) || unit.hp >= 5 || unit.mobility <= 0) continue;
+        const reach = movements(map, state, unit);
+        let goal = null, best = 100, far = null;
+        for (const f of state.facilities.filter(f => f.team === team && f.id >= 2)) {
+          const turns = Math.max(1, Math.ceil(distance(map, unit.cell, f.cell) / unit.mobility));
+          if (turns >= best || nativeDanger(map, state, threat, unit, f.cell) > 11) continue;
+          best = turns; far = f.cell;
+          if (reach.has(f.cell) && !state.units.some(o => o.hp > 0 && o.cell === f.cell)) goal = f.cell;
+        }
+        if (goal === null || best !== 1) {
+          goal = null;
+          for (const s of units().filter(o => o !== unit && o.type === 0x19)) {
+            const c = adjacent(map, s.cell).find(c => reach.has(c) && !state.units.some(o => o.hp > 0 && o.cell === c));
+            if (c !== undefined) { goal = c; break; }
+          }
+        }
+        if (goal !== null) {
+          const action = reach.get(goal);
+          yield { type: "move", unitId: unit.id, cell: goal, path: action.path };
+          move(map, state, unit, goal, action);
+        } else if (far !== null) yield* moveTo(unit, far, 0);
+        else continue;
         done.add(unit.id);
       }
-    }
-    // cpuTaskProtectBase (0xa0e2a), decoded:
+    }    // cpuTaskProtectBase (0xa0e2a), decoded:
     //  0 run only while the HQ is threatened (this+0x1a4); HQ cell occupied -> clear, done;
     //    else best = 20 turns, state 1
     //  1 free units with no role and hp > 0 (transports carrying cargo skipped):
@@ -1104,6 +1127,20 @@ window.Nectaris = (() => {
       if (!pick) return;
       yield* moveTo(pick, hq.cell, 0);
       done.add(pick.id);
+    }    // cpuGoToBase (0xa8ef4), decoded: while the HQ is threatened (this+0x1a4), take the
+    // first free unit (index order) that is not hidden, has no role and whose map search
+    // reaches the HQ cell (bit 3); findBestSpot toward the HQ, select + move (cmd 0, 3),
+    // mark used. One unit per call.
+    function* taskGoToBase() {
+      const hq = ownHQ();
+      if (!hq || !enemies().some(e => threat[hq.cell].has(e.id))) return;
+      for (const unit of units()) {
+        if (!ready(unit) || cargo(state, unit)) continue;
+        if (!movements(map, state, unit).has(hq.cell)) continue;
+        yield* moveTo(unit, hq.cell, 0);
+        done.add(unit.id);
+        return;
+      }
     }    // cpuTakeOutFactory: deploy produced units next to their factory.
     function* taskTakeOutFactory() {
       for (const unit of units()) {
@@ -1174,7 +1211,7 @@ window.Nectaris = (() => {
     // Ladder with the corrected ___switch32 layout [N, case0..caseN-1, default].
     const ladder = [
       () => taskProtectBase(false), () => taskOccupy(false), () => taskAttack(1), () => taskAttack(0),
-      () => taskRepair(), () => taskProtectBase(false), () => taskAttack(2), () => taskAttack(0),
+      () => taskRepair(), () => taskGoToBase(), () => taskAttack(2), () => taskAttack(0),
       () => taskGetOffEnemyBase(), () => taskSpecial(), () => taskRepair(), () => taskProtectUnit(),
       () => taskProtectUnit(), () => taskAttack(3), () => taskAdvance(), () => taskAdvance(),
       () => taskProtectBase(true), () => taskOccupy(true), () => taskTakeOutFactory(), () => taskSpecial(),
