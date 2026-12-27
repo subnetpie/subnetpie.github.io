@@ -1275,7 +1275,7 @@ window.Nectaris = (() => {
             for (let d = 0; d < 6; d++) {
               pos = pos === null ? null : step(pos, d);
               const ally = unitAt(pos);
-              if (!ally || ally.team !== team || !INFANTRY.has(ally.type)) continue;
+              if (!ally || ally.team !== team || !(INFANTRY.has(ally.type) || ally.type === 0x15)) continue;   // Game1.isInfantry: 0x13/0x14/0x15/0x19
               let ring = walk(c, 4, 2);
               for (let e = 0; e < 6; e++) for (let k = 0; k < 2; k++) {
                 ring = ring === null ? null : step(ring, e);
@@ -3880,3 +3880,5 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
   });
   setTimeout(() => document.body.classList.remove("native-title-intro"), 4000);
 })();
+
+// mk-gauntlet-isinf
