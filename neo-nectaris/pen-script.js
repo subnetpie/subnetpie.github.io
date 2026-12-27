@@ -173,7 +173,9 @@ window.Nectaris = (() => {
     if (!canMove(unit) || unit.cell === null || !isBoardCell(map, unit.cell, nativeBoard(state))) return targets;
     const enemyZone = new Set();
     for (const other of state.units) {
-      if (active(other) && other.cell !== null && other.team !== unit.team && isAir(other) === isAir(unit)) {
+      // findAllUnitMovements 0x594c8: every enemy (team mask 0xd8, hp > 0) marks its cell
+      // (layer|4, impassable) and its six neighbours (tryMarkMapTiles mode 1), any layer.
+      if (active(other) && other.cell !== null && other.team !== unit.team) {
         neighbors(map, state, other.cell).forEach(cell => enemyZone.add(cell));
       }
     }
@@ -191,7 +193,11 @@ window.Nectaris = (() => {
           (factory.team === unit.team || CAPTURE.has(unit.type)) && unit.type < 29;
         const loading = occupant && canBoard(state, unit, occupant);
         const sameLayer = occupant && isAir(occupant) === isAir(unit);
-        const newCost = spent + cost(map, unit, next, nativeBoard(state));
+        // markMapTile 0x75d02: table value 0x7f = enterable, ends the move (infantry crevice)
+        const category = unit.movementType ?? (isAir(unit) ? 4 : INFANTRY.has(unit.type) ? 3 : 0);
+        const raw = isBoardCell(map, next, nativeBoard(state)) ? (MOVE_COST[terrainKind(map, next)]?.[category] ?? 255) : 255;
+        const ends = raw === 127;
+        const newCost = ends ? remaining(unit) : spent + cost(map, unit, next, nativeBoard(state));
         if (newCost > remaining(unit) || newCost >= (costs.get(next) ?? Infinity)) continue;
         if (loading) {
           costs.set(next, newCost);
@@ -199,15 +205,15 @@ window.Nectaris = (() => {
           targets.set(next, { kind: "load", target: occupant.id, cost: newCost, stop: true });
           continue;
         }
-        if (sameLayer && occupant.team !== unit.team) continue;
+        if (occupant && occupant.team !== unit.team) continue;
         costs.set(next, newCost);
         previous.set(next, cell);
         if (!occupant) {
           if (entering) targets.set(next, { kind: "factory", target: factory.id, cost: newCost, stop: true });
           else if (!factory || factory.id < 2 || isAir(unit)) targets.set(next,
-            { kind: "move", cost: newCost, stop: enemyZone.has(next) });
+            { kind: "move", cost: newCost, stop: enemyZone.has(next) || ends });
         }
-        if ((!entering || occupant) && !enemyZone.has(next)) pending.push({ cell: next, spent: newCost });
+        if ((!entering || occupant) && !enemyZone.has(next) && !ends) pending.push({ cell: next, spent: newCost });
       }
     }
     for (const [destination, order] of targets) {
@@ -378,6 +384,10 @@ window.Nectaris = (() => {
     }
     unit.factory = factory.id;
     unit.cell = null;
+    // Game.unitMove_FromTo 0x4ea5c: entering a factory sets strength to 8 (types < 0x1d),
+    // and the same for its passenger.
+    const passenger = cargo(state, unit);
+    for (const entry of [unit, passenger]) if (entry && entry.type < 0x1d) entry.hp = 8;
   }
 
   function move(map, state, unit, cell, action) {
@@ -468,7 +478,9 @@ window.Nectaris = (() => {
   function outcome(state) {
     if (state.result) return;
     for (const team of [0, 1]) {
-      if (!state.units.some(unit => active(unit) && unit.team === team && hasWeapon(unit))) {
+      // Game.isGameOver 0x4bd5a: a side survives while any unit with hp > 0 and owner bits
+      // (flags & 0xc0) equal to the side remains, except types 0x01, 0x1b and 0x17.
+      if (!state.units.some(unit => active(unit) && unit.team === team && ![0x01, 0x1b, 0x17].includes(unit.type))) {
         state.result = team === 1 ? "win" : "loss";
         return;
       }
@@ -477,7 +489,6 @@ window.Nectaris = (() => {
 
   function resetSide(state, team) {
     for (const unit of state.units.filter(unit => unit.team === team && active(unit))) {
-      if (unit.factory !== null && unit.type < 29) unit.hp = unit.max;
       unit.moved = false;
       unit.shots = 0;
       unit.movementRemaining = unit.mobility;
@@ -1053,7 +1064,7 @@ window.Nectaris = (() => {
         if (spent !== costs.get(cell)) continue;
         for (const next of adjacent(map, cell)) {
           const occupant = state.units.find(o => active(o) && o.cell === next);
-          if (occupant && occupant.team !== unit.team && isAir(occupant) === isAir(unit)) continue;
+          if (occupant && occupant.team !== unit.team) continue;   // enemies block any layer (0x594c8)
           const step = cost(map, unit, next, nativeBoard(state));
           if (!(step < 100)) continue;
           const total = spent + step;
