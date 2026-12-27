@@ -1212,13 +1212,18 @@ window.Nectaris = (() => {
           nativeDanger(map, state, threat, u, u.cell) > 0) ward = u;
       }
       if (!ward) return;
+      // state 1 (0xa7cae): escort = nearest free, non-hidden, role-0, non-infantry unit
+      // (getTargetRange); states 2-3: findBestSpot toward the ward, cmd 0 + 3, mark used.
+      let escort = null, best = 100;
       for (const unit of units()) {
-        if (!ready(unit) || unit.id === ward.id || assignments.has(unit.id) ||
-            distance(map, unit.cell, ward.cell) > unit.mobility + 1) continue;
-        yield* moveTo(unit, ward.cell, 0x10);
-        yield* fire(unit);
-        done.add(unit.id);
+        if (!ready(unit) || unit.id === ward.id || assignments.has(unit.id) || CAPTURE.has(unit.type) ||
+            cargo(state, unit)) continue;
+        const d = distance(map, unit.cell, ward.cell);
+        if (d < best) { best = d; escort = unit; }
       }
+      if (!escort) return;
+      yield* moveTo(escort, ward.cell, 0x10);
+      done.add(escort.id);
     }
     // getNewStrategy ladder (0x9fa58).
     yield* taskTakeOutFactory();
