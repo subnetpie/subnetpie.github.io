@@ -1208,6 +1208,35 @@ window.Nectaris = (() => {
         done.add(unit.id);
       }
     }
+    // cpuDecoy (0xa6b40), decoded:
+    //  0 first free, non-hidden, role-0 infantry unit
+    //  1 goal = nearest facility not ours (enemy HQ included, getTargetRange); goal cell
+    //    reachable and empty -> state 3, else state 2
+    //  2 rings 1..5 around the goal: first reachable, empty, class != 8 cell -> state 3;
+    //    none -> next unit
+    //  3 select + move (cmd 0, 3), mark used
+    function* taskDecoy() {
+      for (const unit of units()) {
+        if (!ready(unit) || !CAPTURE.has(unit.type)) continue;
+        const targets = state.facilities.filter(f => f.team !== team);
+        if (!targets.length) return;
+        const goal = targets.reduce((a, b) => distance(map, unit.cell, b.cell) < distance(map, unit.cell, a.cell) ? b : a).cell;
+        const reach = movements(map, state, unit);
+        const free = c => !state.units.some(o => o.hp > 0 && o.cell === c);
+        let cell = null;
+        if (reach.has(goal) && reach.get(goal).kind !== "load" && free(goal)) cell = goal;
+        for (let r = 1; cell === null && r <= 5; r++) {
+          for (const [c, a] of reach) if (a.kind !== "load" && free(c) && distance(map, c, goal) === r) { cell = c; break; }
+        }
+        if (cell === null) continue;
+        const action = reach.get(cell);
+        yield { type: "move", unitId: unit.id, cell, path: action.path };
+        move(map, state, unit, cell, action);
+        done.add(unit.id);
+        return;
+      }
+    }
+
     // cpuGetOffEnemyBase: a non-capturing unit parked on an enemy facility steps off it.
     // cpuGetOffEnemyBase (0xa97b8), decoded: 0 the unit standing on the enemy HQ, if it is
     // ours and not yet used; 1 map search, first free cell in search order; 2 select +
@@ -1263,7 +1292,7 @@ window.Nectaris = (() => {
       () => taskProtectBase(false), () => taskOccupy(false), () => taskAttack(1), () => taskAttack(0),
       () => taskRepair(), () => taskGoToBase(), () => taskAttack(2), () => taskAttack(0),
       () => taskGetOffEnemyBase(), () => taskSpecial(), () => taskRepair(), () => taskProtectUnit(0),
-      () => taskProtectUnit(1), () => taskAttack(3), () => taskAdvance(), () => taskAdvance(),
+      () => taskProtectUnit(1), () => taskAttack(3), () => taskAdvance(), () => taskDecoy(),
       () => taskProtectBase(true), () => taskOccupy(true), () => taskTakeOutFactory(), () => taskSpecial(),
       () => taskAdvance()
     ];
