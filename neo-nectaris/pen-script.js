@@ -1167,17 +1167,47 @@ window.Nectaris = (() => {
     }
     // cpuAdvance / cpuProtectUnit: remaining units move toward the nearest enemy
     // (protect: stay adjacent to the most valuable ally).
+    // cpuAdvance (0xa8204), decoded:
+    //  0 first free, non-hidden, role-0 unit that is not a transport (transports with
+    //    cargo -> state 5 unload)
+    //  2 R = attack range (cargo's for a transport). Targets: air-only / ground-only /
+    //    all by capability (retry once with all). Rings 1..R around each target: the
+    //    reachable cell (map bit 3, class != 8) with the lowest step cost; best <= 99 ->
+    //    state 3 move there (cmd 0, 3), else next unit.
     function* taskAdvance() {
       for (const unit of units()) {
-        if (!ready(unit)) continue;
-        const enemy = nearestEnemy(unit);
-        if (!enemy) continue;
-        yield* moveTo(unit, enemy.cell, 200);
+        if (!ready(unit) || cargo(state, unit)) continue;
+        const R = Math.max(unit.groundRange || 0, unit.airRange || 0);
+        if (R <= 0) continue;
+        // map search covers the whole map (multi-turn path cost), so the goal may be far;
+        // state 3 then walks toward it with findBestSpot.
+        const reach = movements(map, state, unit);
+        const pick = filter => {
+          let best = null, bestCost = 1e9;
+          for (const e of enemies().filter(filter)) {
+            for (let c = 0; c < map.width * map.height; c++) {
+              const d = distance(map, c, e.cell);
+              if (d < 1 || d > R) continue;
+              if (state.units.some(o => o !== unit && o.hp > 0 && o.cell === c)) continue;
+              const cost = reach.has(c) ? (reach.get(c).path?.length ?? 0) : 100 + distance(map, unit.cell, c);
+              if (cost < bestCost) { bestCost = cost; best = c; }
+            }
+          }
+          return best;
+        };
+        const ground = (unit.ground || 0) > 0, air = (unit.air || 0) > 0;
+        let goal = pick(e => (isAir(e) ? air : ground));
+        if (goal === null) goal = pick(() => true);
+        if (goal === null) continue;
+        const action = reach.get(goal);
+        if (action && action.kind !== "load") {
+          yield { type: "move", unitId: unit.id, cell: goal, path: action.path };
+          move(map, state, unit, goal, action);
+        } else yield* moveTo(unit, goal, 200);
         yield* fire(unit);
         done.add(unit.id);
       }
     }
-
     // cpuGetOffEnemyBase: a non-capturing unit parked on an enemy facility steps off it.
     // cpuGetOffEnemyBase (0xa97b8), decoded: 0 the unit standing on the enemy HQ, if it is
     // ours and not yet used; 1 map search, first free cell in search order; 2 select +
