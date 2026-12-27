@@ -949,11 +949,11 @@ window.Nectaris = (() => {
       if (!cells.length) return;
       const goal = nearestFacility(carried) ?? nearestEnemy(carried)?.cell;
       if (goal === undefined) return;
+      // getOffTransport (0xa146c): of the 6 neighbours (in bounds, empty, class < 2 or 6),
+      // the one nearest the goal (getTargetRange); unload when one exists (range <= 99).
       cells.sort((a, b) => distance(map, a, goal) - distance(map, b, goal));
-      if (distance(map, cells[0], goal) <= carried.mobility) {
-        yield { type: "deploy", unitId: carried.id, origin: unit.cell, cell: cells[0] };
-        deploy(state, carried, cells[0]);
-      }
+      yield { type: "deploy", unitId: carried.id, origin: unit.cell, cell: cells[0] };
+      deploy(state, carried, cells[0]);
     }
     const nearestEnemy = unit => enemies().sort((a, b) =>
       distance(map, unit.cell, a.cell) - distance(map, unit.cell, b.cell))[0];
@@ -1036,17 +1036,20 @@ window.Nectaris = (() => {
     //  3 hopInTaxi (board a free transport) / callTaxi; no taxi -> urgent, state 2
     //  5 direct: findBestSpot toward the facility, capture (op 3), transports unload (op 6)
     const assignments = new Map();
+    // initAIMap facility assignment (0xa3xxx), decoded: per capture-capable unit with no
+    // role, the not-owned facility (slots 0..8) with the fewest turns (< 1000) -> role 1,
+    // this[0x15][unit] = facility | turns << 4. Units may share a facility. Enemy HQ at
+    // 1 turn sets flag 0x20.
     function assignFacilities() {
       assignments.clear();
-      const taken = new Set();
-      for (const facility of state.facilities.filter(f => f.team !== team)) {
+      for (const unit of units()) {
+        if (!CAPTURE.has(unit.type) || unit.cell === null) continue;
         let best = null, bestTurns = 1000;
-        for (const unit of units()) {
-          if (!CAPTURE.has(unit.type) || unit.cell === null || taken.has(unit.id)) continue;
+        for (const facility of state.facilities.filter(f => f.team !== team)) {
           const turns = Math.ceil(distance(map, unit.cell, facility.cell) / Math.max(1, unit.mobility));
-          if (turns < bestTurns) { best = unit; bestTurns = turns; }
+          if (turns < bestTurns) { best = facility; bestTurns = turns; }
         }
-        if (best) { taken.add(best.id); assignments.set(best.id, { facility, turns: bestTurns }); }
+        if (best) assignments.set(unit.id, { facility: best, turns: bestTurns });
       }
     }
     function* taskOccupy(urgentAll) {
@@ -1063,6 +1066,10 @@ window.Nectaris = (() => {
             done.add(unit.id);
             continue;
           }
+          // callTaxi (0x9f0f2): nearest free, role-0, empty transport drives to the unit
+          const taxi = units().filter(t => ready(t) && t !== unit && canBoard(state, unit, t))
+            .sort((a, b) => distance(map, a.cell, unit.cell) - distance(map, b.cell, unit.cell))[0];
+          if (taxi) { yield* moveTo(taxi, unit.cell, 0x10); done.add(taxi.id); done.add(unit.id); continue; }
           urgent = true;                                  // no taxi: flag 0x400
         }
         yield* moveTo(unit, job.facility.cell, 0);       // state 5
@@ -1141,21 +1148,33 @@ window.Nectaris = (() => {
         done.add(unit.id);
         return;
       }
-    }    // cpuTakeOutFactory: deploy produced units next to their factory.
+    }    // cpuTakeOutFactory (0xa60e8), decoded:
+    //  0 next owned facility (slots 0..8) holding stored units
+    //  2 deploy cell = first neighbour in direction order 0..5 that is in bounds, passable
+    //    (class <= 1) and empty (a friendly transport that can load it also qualifies)
+    //  3 Atlas/Aegis (0x12/0x18): deploy only if > 2 enemies within rings 2..6 of the cell
+    //    or the cell is within 8 of our HQ; Time Bomb (0x1c) stays inside; others deploy
+    //  4 select facility + place (commands)
     function* taskTakeOutFactory() {
+      const hq = ownHQ();
       for (const unit of units()) {
         if (unit.factory === null || !active(unit) || state.result) continue;
         const factory = state.facilities.find(entry => entry.id === unit.factory);
         if (!factory) continue;
         const cells = deployment(map, state, unit, factory.cell);
-        const enemy = nearestEnemy({ ...unit, cell: factory.cell });
-        if (enemy) cells.sort((a, b) => distance(map, a, enemy.cell) - distance(map, b, enemy.cell));
-        if (!cells.length) continue;
-        yield { type: "deploy", unitId: unit.id, origin: factory.cell, cell: cells[0] };
-        deploy(state, unit, cells[0]);
+        const order = adjacent(map, factory.cell);
+        const cell = order.find(c => cells.includes(c));
+        if (cell === undefined) continue;
+        if (unit.type === 0x1c) continue;
+        if (unit.type === 0x12 || unit.type === 0x18) {
+          const near = enemies().filter(e => e.cell !== null && distance(map, e.cell, cell) >= 2 &&
+            distance(map, e.cell, cell) <= 6).length;
+          if (!(near > 2 || (hq && distance(map, cell, hq.cell) <= 8))) continue;
+        }
+        yield { type: "deploy", unitId: unit.id, origin: factory.cell, cell };
+        deploy(state, unit, cell);
       }
     }
-    // cpuSpecialUnits: transports carry infantry toward facilities, then unload.
     // cpuSpecialUnits(mode) (0xa5400), decoded:
     //  0 by type: Teknic (0x19) -> 1, Gauntlet (0x1a) -> 2, Pelican (0x17) with danger > 5 -> 6
     //  1 Teknic: >= 2 damaged (hp <= 4) allies adjacent -> stay (mark used); else the
@@ -1306,8 +1325,12 @@ window.Nectaris = (() => {
       let ward = null;
       if (mode === 0) {
         assignFacilities();
-        ward = units().find(u => assignments.has(u.id) && u.cell !== null &&
-          nativeDanger(map, state, threat, u, u.cell) > 20) ?? null;
+        let pri = 100;                                   // lowest priority nibble (turns)
+        for (const u of units()) {
+          const job = assignments.get(u.id);
+          if (!job || u.cell === null || nativeDanger(map, state, threat, u, u.cell) <= 20) continue;
+          if ((job.turns & 0xf) < pri) { pri = job.turns & 0xf; ward = u; }
+        }
       } else {
         for (const u of units()) if (u.cell !== null && Math.max(u.groundRange || 0, u.airRange || 0) > 1 &&
           nativeDanger(map, state, threat, u, u.cell) > 0) ward = u;
