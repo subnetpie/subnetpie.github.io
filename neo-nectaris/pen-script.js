@@ -920,7 +920,7 @@ window.Nectaris = (() => {
       .sort((a, b) => a.id - b.id);
     const enemies = () => state.units.filter(unit => active(unit) && unit.team !== team && unit.cell !== null);
     let threat = nativeThreatMap(map, state);
-    const refreshThreat = () => { threat = nativeThreatMap(map, state); };
+    const refreshThreat = () => { pathCache?.clear?.(); threat = nativeThreatMap(map, state); };
 
     function* moveTo(unit, goal, limit) {
       const best = nativeBestSpot(map, state, threat, unit, goal, limit);
@@ -1035,6 +1035,34 @@ window.Nectaris = (() => {
     //  2 turns = path cost / mobility; 1..3 turns or urgent -> state 5, else state 3
     //  3 hopInTaxi (board a free transport) / callTaxi; no taxi -> urgent, state 2
     //  5 direct: findBestSpot toward the facility, capture (op 3), transports unload (op 6)
+    // CPUAI_createUnitPath whole-map search: terrain cost from the unit's cell to every
+    // cell (enemies on the same layer block); turns = ceil(cost / mobility).
+    const pathCache = new Map();
+    function pathCosts(unit) {
+      const key = unit.id + ":" + unit.cell;
+      if (pathCache.has(key)) return pathCache.get(key);
+      const costs = new Map([[unit.cell, 0]]);
+      const pending = [{ cell: unit.cell, spent: 0 }];
+      while (pending.length) {
+        pending.sort((a, b) => b.spent - a.spent);
+        const { cell, spent } = pending.pop();
+        if (spent !== costs.get(cell)) continue;
+        for (const next of adjacent(map, cell)) {
+          const occupant = state.units.find(o => active(o) && o.cell === next);
+          if (occupant && occupant.team !== unit.team && isAir(occupant) === isAir(unit)) continue;
+          const step = cost(map, unit, next, nativeBoard(state));
+          if (!(step < 100)) continue;
+          const total = spent + step;
+          if (total >= (costs.get(next) ?? Infinity)) continue;
+          costs.set(next, total);
+          pending.push({ cell: next, spent: total });
+        }
+      }
+      pathCache.set(key, costs);
+      return costs;
+    }
+    const pathCost = (unit, cell) => pathCosts(unit).get(cell) ?? Infinity;
+    const turnsTo = (unit, cell) => Math.ceil(pathCost(unit, cell) / Math.max(1, unit.mobility));
     const assignments = new Map();
     // initAIMap facility assignment (0xa3xxx), decoded: per capture-capable unit with no
     // role, the not-owned facility (slots 0..8) with the fewest turns (< 1000) -> role 1,
@@ -1046,7 +1074,7 @@ window.Nectaris = (() => {
         if (!CAPTURE.has(unit.type) || unit.cell === null) continue;
         let best = null, bestTurns = 1000;
         for (const facility of state.facilities.filter(f => f.team !== team)) {
-          const turns = Math.ceil(distance(map, unit.cell, facility.cell) / Math.max(1, unit.mobility));
+          const turns = turnsTo(unit, facility.cell);
           if (turns < bestTurns) { best = facility; bestTurns = turns; }
         }
         if (best) assignments.set(unit.id, { facility: best, turns: bestTurns });
@@ -1091,7 +1119,7 @@ window.Nectaris = (() => {
         const reach = movements(map, state, unit);
         let goal = null, best = 100, far = null;
         for (const f of state.facilities.filter(f => f.team === team && f.id >= 2)) {
-          const turns = Math.max(1, Math.ceil(distance(map, unit.cell, f.cell) / unit.mobility));
+          const turns = Math.max(1, turnsTo(unit, f.cell));
           if (turns >= best || nativeDanger(map, state, threat, unit, f.cell) > 11) continue;
           best = turns; far = f.cell;
           if (reach.has(f.cell) && !state.units.some(o => o.hp > 0 && o.cell === f.cell)) goal = f.cell;
@@ -1107,7 +1135,10 @@ window.Nectaris = (() => {
           const action = reach.get(goal);
           yield { type: "move", unitId: unit.id, cell: goal, path: action.path };
           move(map, state, unit, goal, action);
-        } else if (far !== null) yield* moveTo(unit, far, 0);
+        } else if (far !== null && ([16, 16, 16, 1, 0, 0, 0, 0][unit.hp - 1] ?? 0) >= best) {
+          // 0x9e64a: _VM_clinit table 0x16cadc indexed by hp-1 caps the walk in turns
+          yield* moveTo(unit, far, 0);
+        }
         else continue;
         done.add(unit.id);
       }
@@ -1126,7 +1157,7 @@ window.Nectaris = (() => {
       let pick = null, best = 20;
       for (const unit of units()) {
         if (!ready(unit) || unit.hp <= 0 || cargo(state, unit)) continue;
-        const turns = Math.ceil(distance(map, unit.cell, hq.cell) / Math.max(1, unit.mobility));
+        const turns = turnsTo(unit, hq.cell);
         if (turns <= 0 || turns >= best) continue;
         pick = unit; best = turns;
         if (turns === 1) break;
@@ -1196,6 +1227,14 @@ window.Nectaris = (() => {
             const d = nativeDanger(map, state, threat, unit, c);
             if (d <= bestDanger) { bestDanger = d; best = [c, a]; }
           }
+          if (!best) {
+            // state 4 (0xa5d02): lowest-danger empty reachable cell, else next unit
+            for (const [c, a] of reach) {
+              if (a.kind === "load" || !free(c)) continue;
+              const d = nativeDanger(map, state, threat, unit, c);
+              if (d < bestDanger) { bestDanger = d; best = [c, a]; }
+            }
+          }
           if (!best) continue;
           yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
           move(map, state, unit, best[0], best[1]);
@@ -1250,7 +1289,7 @@ window.Nectaris = (() => {
               const d = distance(map, c, e.cell);
               if (d < 1 || d > R) continue;
               if (state.units.some(o => o !== unit && o.hp > 0 && o.cell === c)) continue;
-              const cost = reach.has(c) ? (reach.get(c).path?.length ?? 0) : 100 + distance(map, unit.cell, c);
+              const cost = reach.has(c) ? (reach.get(c).path?.length ?? 0) : 100 + pathCost(unit, c);
               if (cost < bestCost) { bestCost = cost; best = c; }
             }
           }
@@ -1319,8 +1358,7 @@ window.Nectaris = (() => {
     //  mode 0: protectee = a role-1 unit (assigned capture unit) whose calcDangerValue > 20,
     //          lowest priority nibble first (index order on ties)
     //  mode 1: protectee = last unit with record flags (byte 1 & 0x0a) == 0x0a in any danger
-    //          (approximated here as long-range units)
-    //  later states (escort): free units close in next to the protectee (support bonus).
+    //    //  later states (escort): free units close in next to the protectee (support bonus).
     function* taskProtectUnit(mode) {
       let ward = null;
       if (mode === 0) {
@@ -1332,7 +1370,7 @@ window.Nectaris = (() => {
           if ((job.turns & 0xf) < pri) { pri = job.turns & 0xf; ward = u; }
         }
       } else {
-        for (const u of units()) if (u.cell !== null && Math.max(u.groundRange || 0, u.airRange || 0) > 1 &&
+        for (const u of units()) if (u.cell !== null && ((u.capabilities ?? 0) & 0x0a) === 0x0a &&
           nativeDanger(map, state, threat, u, u.cell) > 0) ward = u;
       }
       if (!ward) return;
