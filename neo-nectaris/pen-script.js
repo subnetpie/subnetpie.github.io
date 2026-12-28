@@ -436,7 +436,11 @@ window.Nectaris = (() => {
       }
       if (!Number.isFinite(cost(map, unit, cell, nativeBoard(state)))) return false;
       const kind = terrainKind(map, cell);
-      return kind < 2 || (kind === 8 && facilityAt(state, cell)?.team === unit.team);
+      if (kind < 2) return true;
+      // findUnloadMovements 0x58cc4: own factory only while getFactoryInfo's stored count (0x25d) < 12.
+      const factory = kind === 8 ? facilityAt(state, cell) : null;
+      return Boolean(factory && factory.team === unit.team &&
+        state.units.filter(other => active(other) && other.factory === factory.id).length < 12);
     });
   }
 
@@ -3881,4 +3885,4 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
   setTimeout(() => document.body.classList.remove("native-title-intro"), 4000);
 })();
 
-// mk-gauntlet-isinf
+// mk-unload12
