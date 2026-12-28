@@ -1099,6 +1099,7 @@ window.Nectaris = (() => {
         if (best) assignments.set(unit.id, { facility: best, turns: bestTurns });
       }
     }
+    let noTaxi = false;   // Cpu_ai this+0x40 bit 0x400: set when callTaxi finds no transport
     function* taskOccupy(urgentAll) {
       assignFacilities();
       for (const unit of units()) {
@@ -1117,7 +1118,7 @@ window.Nectaris = (() => {
           const taxi = units().filter(t => ready(t) && t !== unit && canBoard(state, unit, t))
             .sort((a, b) => distance(map, a.cell, unit.cell) - distance(map, b.cell, unit.cell))[0];
           if (taxi) { yield* moveTo(taxi, unit.cell, 0x10); done.add(taxi.id); done.add(unit.id); continue; }
-          urgent = true;                                  // no taxi: flag 0x400
+          urgent = true; noTaxi = true;                   // no taxi: flag 0x400
         }
         yield* moveTo(unit, job.facility.cell, 0);       // state 5
         yield* fire(unit);
@@ -1217,9 +1218,21 @@ window.Nectaris = (() => {
         if (cell === undefined) continue;
         // state 3 (0xa647e): flags bit 0x20 clear -> state 4 (deploy now); only units with
         // bit 0x20 take the Atlas/Aegis enemy test or the Time Bomb hold.
-        // (Taxi state 5 for other bit-0x20 units when flag 0x400 is clear is not yet ported.)
-        if (unit.transportable && unit.type === 0x1c) continue;
-        if (unit.transportable && (unit.type === 0x12 || unit.type === 0x18)) {
+        // A friendly transport on the deploy cell (inferred: this+0x1c0) deploys directly.
+        const carrierAtCell = at(state, cell);
+        if (unit.transportable && !carrierAtCell && unit.type !== 0x12 && unit.type !== 0x18) {
+          if (!noTaxi) {
+            // state 5 (0xa6752): callTaxi; the taxi runs cpuAdvance toward the factory and
+            // moves (cmd 0,3); the stored unit and the taxi are both marked done this turn.
+            const taxi = units().filter(t => ready(t) && t.cell !== null && !cargo(state, t) &&
+                canBoard(state, unit, t))
+              .sort((p, q) => distance(map, p.cell, factory.cell) - distance(map, q.cell, factory.cell))[0];
+            if (taxi) { yield* moveTo(taxi, factory.cell, 0x10); done.add(taxi.id); }
+            continue;
+          }
+          if (unit.type === 0x1c) continue;              // Time Bomb: stays (state 1)
+        }
+        if (unit.transportable && (unit.type === 0x12 || unit.type === 0x18) && !carrierAtCell) {
           const near = enemies().filter(e => e.cell !== null && distance(map, e.cell, cell) >= 2 &&
             distance(map, e.cell, cell) <= 6).length;
           if (!(near > 2 || (hq && distance(map, cell, hq.cell) <= 8))) continue;
@@ -1227,6 +1240,7 @@ window.Nectaris = (() => {
         yield { type: "deploy", unitId: unit.id, origin: factory.cell, cell };
         deploy(state, unit, cell);
       }
+      noTaxi = false;                                   // state 0 end: clear 0x400
     }
     // cpuSpecialUnits(mode) (0xa5400), decoded:
     //  0 by type: Teknic (0x19) -> 1, Gauntlet (0x1a) -> 2, Pelican (0x17) with danger > 5 -> 6
@@ -3895,4 +3909,4 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
   setTimeout(() => document.body.classList.remove("native-title-intro"), 4000);
 })();
 
-// mk-stagehash
+// mk-taxi5
