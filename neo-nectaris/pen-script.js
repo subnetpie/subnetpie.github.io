@@ -1215,8 +1215,11 @@ window.Nectaris = (() => {
         const order = adjacent(map, factory.cell);
         const cell = order.find(c => cells.includes(c));
         if (cell === undefined) continue;
-        if (unit.type === 0x1c) continue;
-        if (unit.type === 0x12 || unit.type === 0x18) {
+        // state 3 (0xa647e): flags bit 0x20 clear -> state 4 (deploy now); only units with
+        // bit 0x20 take the Atlas/Aegis enemy test or the Time Bomb hold.
+        // (Taxi state 5 for other bit-0x20 units when flag 0x400 is clear is not yet ported.)
+        if (unit.transportable && unit.type === 0x1c) continue;
+        if (unit.transportable && (unit.type === 0x12 || unit.type === 0x18)) {
           const near = enemies().filter(e => e.cell !== null && distance(map, e.cell, cell) >= 2 &&
             distance(map, e.cell, cell) <= 6).length;
           if (!(near > 2 || (hq && distance(map, cell, hq.cell) <= 8))) continue;
@@ -3885,4 +3888,4 @@ window.NEO_NATIVE_UI = {"hud":[[182,51,60,39,0,0],[110,51,72,51,-6,-6],[110,102,
   setTimeout(() => document.body.classList.remove("native-title-intro"), 4000);
 })();
 
-// mk-unload12
+// mk-tof20
