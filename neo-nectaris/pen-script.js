@@ -842,7 +842,8 @@ window.Nectaris = (() => {
   // Exact: task ladder order (getNewStrategy switch 0x9fa58), attack-mode tables
   // (_VM_clinit), threat map (initAIMap), danger value (calcDangerValue), best-spot
   // rule (findBestSpot/tryHere), outer-task / inner-unit iteration (doNextUnit).
-  // Reconstructed: per-task unit eligibility hidden in collapsed switch bodies.
+  // Per-task unit eligibility: decoded from the ___switch32 case bodies (role word this+0x80,
+  // free mask this+0x1b8, record byte 0 bit 0x08 = carried); see aiAct.
   // ---------------------------------------------------------------------------
   const ATTACK_MIN_VALUE = [1, 1, 0, 0];     // DAT_0016ca9c
   const ATTACK_KIND = [0, 3, 0, 0];          // DAT_0016cabc
@@ -931,7 +932,22 @@ window.Nectaris = (() => {
   function* aiAct(map, state) {
     let battles = 0;
     const team = 1;
-    const done = new Set();
+    // Cpu_ai this+0x80: one role word per unit, kept across turns (startupAI zeroes it once
+    // per mission). Bit 0x40 = used this turn; low bits: 1 capture assignment, 3 HQ guard,
+    // 5 attack helper. Most tasks take only role 0; Occupy takes role 1; Attack takes
+    // ATTACK_KIND[mode]; GetOffEnemyBase and TakeOutFactory test only bit 0x40.
+    const role = unit => unit.cpuRole ?? 0;
+    const setRole = (unit, value) => { unit.cpuRole = value; };
+    const byId = id => state.units.find(unit => unit.id === id);
+    const done = {
+      add: id => { const unit = byId(id); if (unit) unit.cpuRole = role(unit) | 0x40; },
+      has: id => { const unit = byId(id); return !unit || (role(unit) & 0x40) !== 0; }
+    };
+    // initAIMap (0xa3a52): each CPU turn clears bit 0x40 on every own unit; updateAIUnit
+    // zeroes the word of a destroyed unit.
+    for (const unit of state.units) if (unit.team === team) {
+      if (!active(unit)) { unit.cpuRole = 0; unit.cpuGoal = null; } else unit.cpuRole = role(unit) & ~0x40;
+    }
     const units = () => state.units.filter(unit => active(unit) && unit.team === team)
       .sort((a, b) => a.id - b.id);
     const enemies = () => state.units.filter(unit => active(unit) && unit.team !== team && unit.cell !== null);
@@ -980,6 +996,7 @@ window.Nectaris = (() => {
     };
     const ownHQ = () => state.facilities.find(f => f.id < 2 && f.team === team);
     const ready = unit => !done.has(unit.id) && active(unit) && unit.cell !== null && !state.result;
+    const idle = unit => ready(unit) && role(unit) === 0;
 
     // calc_combat_value (0xa9380): (damage dealt << 7) / damage received, or the raw
     // damage when nothing comes back.
@@ -1005,8 +1022,9 @@ window.Nectaris = (() => {
           .sort((a, b) => b[1] - a[1] || a[0].armor - b[0].armor);
         if (!targets.length) return;
         const [target, value] = targets[0];
-        const attackers = units().filter(u => ready(u) && !tried.has(u.id) && (isAir(target) ? u.air : u.ground) > 0 &&
-          !(mode !== 1 && cargo(state, u)) && threat[target.cell]?.has(u.id))
+        // state 1 (0xa9e0c): record byte 0 bit 0x08 (carried) skips; role == ATTACK_KIND[mode]
+        const attackers = units().filter(u => ready(u) && role(u) === ATTACK_KIND[mode] && !tried.has(u.id) &&
+          (isAir(target) ? u.air : u.ground) > 0 && !cargo(state, u) && threat[target.cell]?.has(u.id))
           .sort((a, b) => (isAir(target) ? b.air - a.air : b.ground - a.ground) || a.id - b.id);
         const unit = attackers[0];
         if (!unit) { dropped.add(target.id); continue; }
@@ -1023,16 +1041,18 @@ window.Nectaris = (() => {
           if (v > bestValue) { best = [cell, action]; bestValue = v; }
         }
         if (!best || (range === 1 && bestValue <= 16)) { tried.add(unit.id); if (!best) continue; dropped.add(target.id); continue; }
-        if (mode === 1 && best[1]) { tried.add(unit.id); continue; }      // mode 1: fire in place only
+        if (role(unit) === 3 && best[1]) { tried.add(unit.id); continue; } // 0xaa178: a role-3 guard fires in place only
         // state 3 (0xaa2c8): bring one free ally next to the target first (role 5) so the
         // attack gets the adjacency support bonus; state 4 emits its select+move (cmd 0,3).
         const adj = adjacent(map, target.cell).filter(c => c !== best[0] && !state.units.some(o => o.hp > 0 && o.cell === c));
         for (const ally of units()) {
-          if (ally === unit || !ready(ally) || cargo(state, ally) || done.has(ally.id)) continue;
+          // 0xaa3f4: the helper's role must also equal ATTACK_KIND[mode]; it takes role 5
+          // (0xaa472), and state 4 moves it, resets the role to 0 and marks it used.
+          if (ally === unit || !ready(ally) || role(ally) !== ATTACK_KIND[mode] || cargo(state, ally)) continue;
           const opt = [...movements(map, state, ally)].find(([c, a]) => a?.kind !== "load" && adj.includes(c));
           if (!opt) continue;
           yield { type: "move", unitId: ally.id, cell: opt[0], path: opt[1].path };
-          move(map, state, ally, opt[0], opt[1]); done.add(ally.id); break;
+          move(map, state, ally, opt[0], opt[1]); setRole(ally, 0x40); break;
         }
         if (best[1]) {
           yield { type: "move", unitId: unit.id, cell: best[0], path: best[1].path };
@@ -1087,42 +1107,67 @@ window.Nectaris = (() => {
     // role, the not-owned facility (slots 0..8) with the fewest turns (< 1000) -> role 1,
     // this[0x15][unit] = facility | turns << 4. Units may share a facility. Enemy HQ at
     // 1 turn sets flag 0x20.
+    // Runs once per CPU turn (getNewStrategy calls initAIMap only while startAITurn's flag
+    // bit 0 is set). Only role-0 units are assigned (0xa3f0e); the goal and its turn count
+    // stay in the unit's flag byte (this+0x54: facility | turns << 4) while the role is 1.
+    // A carried assignee passes role 1 and the same goal to its carrier (0xa4052).
     function assignFacilities() {
-      assignments.clear();
       for (const unit of units()) {
-        if (!CAPTURE.has(unit.type) || unit.cell === null) continue;
+        if (!CAPTURE.has(unit.type) || role(unit) !== 0) continue;
+        const carrier = unit.cell === null ? units().find(t => cargo(state, t) === unit) : null;
+        const from = unit.cell !== null ? unit : carrier;
+        if (!from || from.cell === null) continue;
         let best = null, bestTurns = 1000;
         for (const facility of state.facilities.filter(f => f.team !== team)) {
-          const turns = turnsTo(unit, facility.cell);
+          const turns = turnsTo({ ...unit, cell: from.cell }, facility.cell);
           if (turns < bestTurns) { best = facility; bestTurns = turns; }
         }
-        if (best) assignments.set(unit.id, { facility: best, turns: bestTurns });
+        if (!best) continue;
+        for (const u of carrier ? [unit, carrier] : [unit]) {
+          setRole(u, 1); u.cpuGoal = best.id; u.cpuGoalTurns = bestTurns;
+        }
+      }
+      assignments.clear();
+      for (const unit of units()) if ((role(unit) & 0x1f) === 1 && unit.cpuGoal != null) {
+        const facility = state.facilities.find(f => f.id === unit.cpuGoal);
+        if (facility) assignments.set(unit.id, { facility, turns: unit.cpuGoalTurns ?? 0 });
       }
     }
     let noTaxi = false;   // Cpu_ai this+0x40 bit 0x400: set when callTaxi finds no transport
     function* taskOccupy(urgentAll) {
-      assignFacilities();
       for (const unit of units()) {
+        // state 0 (0xa7174): free, role exactly 1, not carried (record byte 0 bit 0x08)
+        if (!ready(unit) || role(unit) !== 1) continue;
         const job = assignments.get(unit.id);
-        if (!job || !ready(unit) || job.facility.team === team) continue;
+        if (!job) continue;
+        // 0xa730e: the assigned facility is already ours -> role 0, next unit
+        if (job.facility.team === team) { setRole(unit, 0); assignments.delete(unit.id); continue; }
         let urgent = urgentAll;
         if (job.turns > 3 && !urgent) {
           const board = [...movements(map, state, unit)].find(([, action]) => action.kind === "load");
           if (board) {                                    // state 3: hopInTaxi
             yield { type: "move", unitId: unit.id, cell: board[0], path: board[1].path };
             move(map, state, unit, board[0], board[1]);
+            // 0xa74b6: the boarded transport takes over the passenger's role and goal
+            const carrier = at(state, board[0]);
+            if (carrier && carrier !== unit) { setRole(carrier, role(unit)); carrier.cpuGoal = unit.cpuGoal; carrier.cpuGoalTurns = unit.cpuGoalTurns; }
             done.add(unit.id);
             continue;
           }
           // callTaxi (0x9f0f2): nearest free, role-0, empty transport drives to the unit
-          const taxi = units().filter(t => ready(t) && t !== unit && canBoard(state, unit, t))
+          const taxi = units().filter(t => idle(t) && t !== unit && canBoard(state, unit, t))
             .sort((a, b) => distance(map, a.cell, unit.cell) - distance(map, b.cell, unit.cell))[0];
           if (taxi) { yield* moveTo(taxi, unit.cell, 0x10); done.add(taxi.id); done.add(unit.id); continue; }
           urgent = true; noTaxi = true;                   // no taxi: flag 0x400
         }
         yield* moveTo(unit, job.facility.cell, 0);       // state 5
-        yield* fire(unit);
-        done.add(unit.id);
+        if (cargo(state, unit)) yield* unload(unit);     // transports unload (op 6)
+        else yield* fire(unit);
+        // 0xa7806/0xa7828: a carrier gets bit 0x40; the unit's role becomes exactly 0x40,
+        // so it is released (role 0) at the start of the next CPU turn
+        const carrier = units().find(t => cargo(state, t) === unit);
+        if (carrier) done.add(carrier.id);
+        setRole(unit, 0x40);
       }
     }
     // cpuRepair(10): damaged units (hp below 10/16 of 8) return to an owned factory.
@@ -1135,7 +1180,7 @@ window.Nectaris = (() => {
     //  2 select + move (cmd 0, 3), mark used, next unit
     function* taskRepair() {
       for (const unit of units()) {
-        if (!ready(unit) || cargo(state, unit) || unit.hp >= 5 || unit.mobility <= 0) continue;
+        if (!idle(unit) || cargo(state, unit) || unit.hp >= 5 || unit.mobility <= 0) continue;
         const reach = movements(map, state, unit);
         let goal = null, best = 100, far = null;
         for (const f of state.facilities.filter(f => f.team === team && f.id >= 2)) {
@@ -1176,7 +1221,7 @@ window.Nectaris = (() => {
       if (state.units.some(o => o.hp > 0 && o.cell === hq.cell)) return;
       let pick = null, best = 20;
       for (const unit of units()) {
-        if (!ready(unit) || unit.hp <= 0 || cargo(state, unit)) continue;
+        if (!idle(unit) || unit.hp <= 0 || cargo(state, unit)) continue;
         const turns = turnsTo(unit, hq.cell);
         if (turns <= 0 || turns >= best) continue;
         pick = unit; best = turns;
@@ -1184,6 +1229,7 @@ window.Nectaris = (() => {
       }
       if (!pick) return;
       yield* moveTo(pick, hq.cell, 0);
+      if (pick.cell === hq.cell) setRole(pick, 3);      // 0xa1298: ending on the HQ -> role 3 (guard)
       done.add(pick.id);
     }    // cpuGoToBase (0xa8ef4), decoded: while the HQ is threatened (this+0x1a4), take the
     // first free unit (index order) that is not hidden, has no role and whose map search
@@ -1193,7 +1239,7 @@ window.Nectaris = (() => {
       const hq = ownHQ();
       if (!hq || !enemies().some(e => threat[hq.cell].has(e.id))) return;
       for (const unit of units()) {
-        if (!ready(unit) || cargo(state, unit)) continue;
+        if (!idle(unit) || cargo(state, unit)) continue;
         if (!movements(map, state, unit).has(hq.cell)) continue;
         yield* moveTo(unit, hq.cell, 0);
         done.add(unit.id);
@@ -1224,7 +1270,7 @@ window.Nectaris = (() => {
           if (!noTaxi) {
             // state 5 (0xa6752): callTaxi; the taxi runs cpuAdvance toward the factory and
             // moves (cmd 0,3); the stored unit and the taxi are both marked done this turn.
-            const taxi = units().filter(t => ready(t) && t.cell !== null && !cargo(state, t) &&
+            const taxi = units().filter(t => idle(t) && t.cell !== null && !cargo(state, t) &&
                 canBoard(state, unit, t))
               .sort((p, q) => distance(map, p.cell, factory.cell) - distance(map, q.cell, factory.cell))[0];
             if (taxi) { yield* moveTo(taxi, factory.cell, 0x10); done.add(taxi.id); }
@@ -1251,7 +1297,7 @@ window.Nectaris = (() => {
     function* taskSpecial(mode) {
       const free = c => !state.units.some(o => o.hp > 0 && o.cell === c);
       for (const unit of units()) {
-        if (!ready(unit) || unit.cell === null) continue;
+        if (!idle(unit) || unit.cell === null) continue;
         if (unit.type === 0x19) {
           const hurt = units().filter(o => o !== unit && o.cell !== null && o.hp <= 4);
           if (hurt.filter(o => distance(map, o.cell, unit.cell) === 1).length >= 2) { done.add(unit.id); continue; }
@@ -1332,7 +1378,7 @@ window.Nectaris = (() => {
     }
     function* taskCarriers() {
       for (const unit of units()) {
-        if (!ready(unit) || !cargo(state, unit)) continue;
+        if (!idle(unit) || !cargo(state, unit)) continue;
         const goal = nearestFacility(cargo(state, unit)) ?? nearestEnemy(unit)?.cell;
         if (goal !== undefined) yield* moveTo(unit, goal, 0x10);
         yield* unload(unit);
@@ -1350,7 +1396,7 @@ window.Nectaris = (() => {
     //    state 3 move there (cmd 0, 3), else next unit.
     function* taskAdvance() {
       for (const unit of units()) {
-        if (!ready(unit) || cargo(state, unit)) continue;
+        if (!idle(unit) || cargo(state, unit)) continue;
         const R = Math.max(unit.groundRange || 0, unit.airRange || 0);
         if (R <= 0) continue;
         // map search covers the whole map (multi-turn path cost), so the goal may be far;
@@ -1391,7 +1437,7 @@ window.Nectaris = (() => {
     //  3 select + move (cmd 0, 3), mark used
     function* taskDecoy() {
       for (const unit of units()) {
-        if (!ready(unit) || !CAPTURE.has(unit.type)) continue;
+        if (!idle(unit) || !CAPTURE.has(unit.type)) continue;
         const targets = state.facilities.filter(f => f.team !== team);
         if (!targets.length) return;
         const goal = targets.reduce((a, b) => distance(map, unit.cell, b.cell) < distance(map, unit.cell, a.cell) ? b : a).cell;
@@ -1436,12 +1482,11 @@ window.Nectaris = (() => {
     function* taskProtectUnit(mode) {
       let ward = null;
       if (mode === 0) {
-        assignFacilities();
         let pri = 100;                                   // lowest priority nibble (turns)
         for (const u of units()) {
-          const job = assignments.get(u.id);
-          if (!job || u.cell === null || nativeDanger(map, state, threat, u, u.cell) <= 20) continue;
-          if ((job.turns & 0xf) < pri) { pri = job.turns & 0xf; ward = u; }
+          // 0xa7b3a: protectee test is (role & 0x1f) == 1, which ignores the used bit
+          if ((role(u) & 0x1f) !== 1 || u.cell === null || nativeDanger(map, state, threat, u, u.cell) <= 20) continue;
+          if (((u.cpuGoalTurns ?? 0) & 0xf) < pri) { pri = (u.cpuGoalTurns ?? 0) & 0xf; ward = u; }
         }
       } else {
         for (const u of units()) if (u.cell !== null && ((u.capabilities ?? 0) & 0x0a) === 0x0a &&
@@ -1452,7 +1497,7 @@ window.Nectaris = (() => {
       // (getTargetRange); states 2-3: findBestSpot toward the ward, cmd 0 + 3, mark used.
       let escort = null, best = 100;
       for (const unit of units()) {
-        if (!ready(unit) || unit.id === ward.id || assignments.has(unit.id) || CAPTURE.has(unit.type) ||
+        if (!idle(unit) || unit.id === ward.id || CAPTURE.has(unit.type) ||
             cargo(state, unit)) continue;
         const d = distance(map, unit.cell, ward.cell);
         if (d < best) { best = d; escort = unit; }
@@ -1462,6 +1507,7 @@ window.Nectaris = (() => {
       done.add(escort.id);
     }
     // getNewStrategy ladder (0x9fa58).
+    assignFacilities();
     yield* taskTakeOutFactory();
     refreshThreat();
     // Ladder with the corrected ___switch32 layout [N, case0..caseN-1, default].
