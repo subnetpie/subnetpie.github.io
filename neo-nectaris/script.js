@@ -946,7 +946,12 @@ window.Nectaris = (() => {
     // initAIMap (0xa3a52): each CPU turn clears bit 0x40 on every own unit; updateAIUnit
     // zeroes the word of a destroyed unit.
     for (const unit of state.units) if (unit.team === team) {
-      if (!active(unit)) { unit.cpuRole = 0; unit.cpuGoal = null; } else unit.cpuRole = role(unit) & ~0x40;
+      if (!active(unit)) { unit.cpuRole = 0; unit.cpuGoal = null; continue; }
+      unit.cpuRole = role(unit) & ~0x40;
+      // 0xa3ab0: record byte 0 & 0x24 == 0x20 -> used. Map flag 0x20 is permanent (only
+      // setUnitTurnTaken clears it, for the Gauntlet); processScene sets 0x04 each turn only
+      // when record byte 1 (map capabilities) has any of 0x0e, so the rest hold position.
+      if (unit.transportable && unit.cell !== null && !((unit.capabilities ?? 0) & 0x0e)) unit.cpuRole |= 0x40;
     }
     const units = () => state.units.filter(unit => active(unit) && unit.team === team)
       .sort((a, b) => a.id - b.id);
@@ -1150,23 +1155,26 @@ window.Nectaris = (() => {
             move(map, state, unit, board[0], board[1]);
             // 0xa74b6: the boarded transport takes over the passenger's role and goal
             const carrier = at(state, board[0]);
-            if (carrier && carrier !== unit) { setRole(carrier, role(unit)); carrier.cpuGoal = unit.cpuGoal; carrier.cpuGoalTurns = unit.cpuGoalTurns; }
-            done.add(unit.id);
+            // and is marked used; the passenger keeps role 1 (it is cargo now, so it is skipped)
+            if (carrier && carrier !== unit) { setRole(carrier, role(unit) | 0x40); carrier.cpuGoal = unit.cpuGoal; carrier.cpuGoalTurns = unit.cpuGoalTurns; }
             continue;
           }
           // callTaxi (0x9f0f2): nearest free, role-0, empty transport drives to the unit
           const taxi = units().filter(t => idle(t) && t !== unit && canBoard(state, unit, t))
             .sort((a, b) => distance(map, a.cell, unit.cell) - distance(map, b.cell, unit.cell))[0];
-          if (taxi) { yield* moveTo(taxi, unit.cell, 0x10); done.add(taxi.id); done.add(unit.id); continue; }
+          // state 4 (0xa756e): the taxi drives to the unit (cmd 0, 3) and is marked used; the
+          // unit is not marked, so the later urgent Occupy pass can still send it. A taxi that
+          // cannot reach the unit sets flag 0x400 and the same unit retries as urgent.
+          if (taxi && (yield* moveTo(taxi, unit.cell, 0x10))) { done.add(taxi.id); continue; }
           urgent = true; noTaxi = true;                   // no taxi: flag 0x400
         }
         yield* moveTo(unit, job.facility.cell, 0);       // state 5
-        if (cargo(state, unit)) yield* unload(unit);     // transports unload (op 6)
+        // 0xa7806/0xa7828: the linked record (record byte 0xf: the passenger of a transport)
+        // gets bit 0x40; the unit's role becomes exactly 0x40, so it is released (role 0) at
+        // the start of the next CPU turn
+        const passenger = cargo(state, unit);
+        if (passenger) { yield* unload(unit); done.add(passenger.id); }   // transports unload (op 6)
         else yield* fire(unit);
-        // 0xa7806/0xa7828: a carrier gets bit 0x40; the unit's role becomes exactly 0x40,
-        // so it is released (role 0) at the start of the next CPU turn
-        const carrier = units().find(t => cargo(state, t) === unit);
-        if (carrier) done.add(carrier.id);
         setRole(unit, 0x40);
       }
     }
