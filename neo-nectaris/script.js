@@ -3140,13 +3140,6 @@ get("credits").onclick = () => NeoPresentation.sequence("credits", "Original gam
 syncScenes();
 
 showMenu();
-// Test hook (not in the original): #stage=N starts mission N (1-based) directly.
-function stageFromHash() {
-  const m = /stage=(\d+)/.exec(location.hash || '');
-  if (m) begin(Math.max(0, Number(m[1]) - 1));
-}
-window.addEventListener('hashchange', stageFromHash);
-if (/stage=\d+/.test(location.hash || '')) setTimeout(stageFromHash, 0);
 
 
 
