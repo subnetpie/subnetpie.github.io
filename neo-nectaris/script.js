@@ -1358,13 +1358,44 @@ window.NeoAudio = (() => {
       music.play().catch(()=>{});
     } else music.pause();
   }
-  function cue(slot, enabled) {
-    if(!enabled) return;
+  // NeoCanvas.playSound mixes effects over the running music; a second media
+  // element would take over iOS playback, so effects go through Web Audio.
+  const Context = window.AudioContext || window.webkitAudioContext;
+  let context = null, gain = null;
+  const buffers = new Map();
+  function unlock() {
+    if (!Context) return;
+    if (!context) {
+      context = new Context();
+      gain = context.createGain();
+      gain.gain.value = .8;
+      gain.connect(context.destination);
+    }
+    if (context.state === "suspended") context.resume().catch(()=>{});
+  }
+  function buffer(slot) {
+    if (!buffers.has(slot)) buffers.set(slot, fetch(source(slot)).then(r => r.arrayBuffer())
+      .then(data => new Promise((ok, fail) => context.decodeAudioData(data, ok, fail)))
+      .catch(error => { buffers.delete(slot); throw error; }));
+    return buffers.get(slot);
+  }
+  function fallback(slot) {
     const effect=document.getElementById("effect");
     effect.src=source(slot);effect.volume=.8;
     effect.play().catch(()=>{});
   }
-  return {teamTrack,track,cue,source};
+  function cue(slot, enabled) {
+    if(!enabled) return;
+    unlock();
+    if (!context) return fallback(slot);
+    buffer(slot).then(data => {
+      const node = context.createBufferSource();
+      node.buffer = data;
+      node.connect(gain);
+      node.start();
+    }).catch(() => fallback(slot));
+  }
+  return {teamTrack,track,cue,source,unlock};
 })();
 
 ;
@@ -1838,7 +1869,10 @@ function toggleScenes() { scenes = !scenes; store(saveKey + "-scenes", scenes); 
 
 let sound = stored(saveKey + "-sound") !== false;
 
+for (const type of ["touchend", "pointerdown", "keydown"]) document.addEventListener(type, () => NeoAudio.unlock(), { passive: true });
+
 function prepareAudio() {
+  NeoAudio.unlock();
 
   for (const track of [music, effect]) {
 
